@@ -272,6 +272,35 @@ const ScheduleRenderer = (() => {
     return getCleanCourseName(rawName, session.courseCode);
   }
 
+  function renderPreviewFrameHtml(lang = 'en') {
+    const isArEmpty = lang === 'ar';
+    const p1Label = 'P1 (08:30)';
+    const p2Label = 'P2 (10:30)';
+    const p3Label = 'P3 (12:30)';
+    const p4Label = 'P4 (14:30)';
+    return `
+      <div class="product-preview-frame" aria-hidden="true">
+        <div class="product-preview-grid">
+          <div class="product-preview-cell is-header">${isArEmpty ? 'اليوم' : 'Day'}</div>
+          <div class="product-preview-cell is-header">${p1Label}</div>
+          <div class="product-preview-cell is-header">${p2Label}</div>
+          <div class="product-preview-cell is-header">${p3Label}</div>
+          <div class="product-preview-cell is-header">${p4Label}</div>
+          <div class="product-preview-cell is-header">${isArEmpty ? 'السبت' : 'Sat'}</div>
+          <div class="product-preview-cell is-session-blue">ECE2102 • Group B</div>
+          <div class="product-preview-cell is-session-emerald">BA102 • Group A</div>
+          <div class="product-preview-cell">—</div>
+          <div class="product-preview-cell">—</div>
+          <div class="product-preview-cell is-header">${isArEmpty ? 'الاثنين' : 'Mon'}</div>
+          <div class="product-preview-cell">—</div>
+          <div class="product-preview-cell is-session-indigo">CC214 • Group C</div>
+          <div class="product-preview-cell is-session-blue">ECE2102 Lab</div>
+          <div class="product-preview-cell">—</div>
+        </div>
+      </div>
+    `;
+  }
+
   /**
    * Renders the complete timetable view for a solution.
    * Provides both a Mobile-Friendly Daily Agenda and a Full 16-Period Grid.
@@ -279,11 +308,14 @@ const ScheduleRenderer = (() => {
   function renderTimetable(solution, containerEl, lang = 'en', customBlockedTimes = [], allCourses = []) {
     if (!containerEl) return;
     if (!solution || !solution.sessions) {
+      const isArEmpty = lang === 'ar';
       containerEl.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">📅</div>
-          <h3>No Schedule Selected</h3>
-          <p>Generate or select a schedule option to view the timetable.</p>
+        <div class="empty-state product-preview-empty">
+          <div>
+            <h3>${isArEmpty ? 'معاينة الجدول الأسبوعي (6 فترات)' : '6-Period Weekly Timetable Preview'}</h3>
+            <p>${isArEmpty ? 'أضف موادك ثم اضغط "Find Best Schedules" لتوليد جداول خالية من التعارضات.' : 'Select your subjects and click "Find Best Schedules" to generate conflict-free weekly timetables.'}</p>
+          </div>
+          ${renderPreviewFrameHtml(lang)}
         </div>
       `;
       return;
@@ -797,7 +829,7 @@ const ScheduleRenderer = (() => {
           ${agendaHtml}
         </div>
 
-        <!-- View 2: Full Timetable Grid (8:30 AM - 8:30 PM) -->
+        <!-- View 2: Full Timetable Grid -->
         <div id="timetable-view-grid" class="timetable-view-panel" style="display: ${effectiveView === 'grid' ? 'block' : 'none'};">
           ${gridHtml}
         </div>
@@ -871,6 +903,7 @@ const ScheduleRenderer = (() => {
     DAYS,
     PERIOD_TIMES,
     PERIOD_BLOCKS,
+    renderPreviewFrameHtml,
     renderTimetable,
     renderSolutionSummary,
     formatSlotTimeRange,

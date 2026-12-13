@@ -66,45 +66,46 @@ const App = (() => {
   const TRANSLATIONS = {
     en: {
       appTitle: 'College Schedule Optimizer',
-      appSubtitle: 'Convert college HTML & photos into optimal clash-free schedules',
-      tabCourses: '1. Add Courses',
-      tabPreferences: '2. Doctor & Goals',
-      tabTimetable: '3. Timetable Results',
-      tabManual: '4. Manual Mode',
+      appSubtitle: 'Build clash-free university timetables ranked by campus days, gaps, and preferred professors',
+      tabCourses: '1. Select Subjects',
+      tabPreferences: '2. Professors & Free Days',
+      tabTimetable: '3. Generated Timetables',
+      tabManual: '4. Manual Builder',
       loadSampleBtn: 'Load Example Courses',
       findSchedulesBtn: 'Find Best Schedules',
-      majorJsonTab: '🏛️ Major / Department Timetable',
-      uploadMajorJsonBtn: 'Upload Major JSON (.json)',
-      syncCloudBtn: 'Sync from Cloud',
+      majorJsonTab: 'Faculty Catalog',
+      uploadMajorJsonBtn: 'Import JSON',
+      syncCloudBtn: 'Sync Catalog',
       syncingCloudBtn: 'Syncing...',
-      connectedCloudBadge: 'Public Cloud Database',
+      connectedCloudBadge: 'Cloud Catalog',
       offlineCloudBadge: 'Offline / Local Database',
       cloudSyncedSuccess: 'Schedules catalog updated from public repository! 🌐',
       cloudSyncFailed: 'Could not reach public repository. Using local database.',
-      selectMajorLabel: 'Major / Faculty:',
+      selectMajorLabel: 'Faculty',
       chooseFacultyOption: '-- Choose Faculty --',
       noFacultySelectedTitle: 'No Faculty Selected',
-      noFacultySelectedSubtitle: 'Please choose a faculty from the dropdown below',
+      noFacultySelectedSubtitle: 'Choose your faculty below or search any subject directly',
       searchFacultyPlaceholderDisabled: 'Select a faculty first to search subjects...',
       selectFacultyFirstToast: 'Please choose a faculty first',
-      selectDeptLabel: 'Department:',
-      selectPeriodLabel: 'Period / Term:',
-      searchAddSubjectTitle: 'Quick Search & Add Subject (بحث وإضافة مادة مباشرة)',
-      searchAddSubjectTip: 'Search across all faculties & departments by code, name, or doctor',
+      selectDeptLabel: 'Department',
+      selectPeriodLabel: 'Term / Period',
+      searchAddSubjectTitle: 'Search & Add Subjects',
+      searchAddSubjectTip: 'Search by course code, title, or professor',
       searchMajorPlaceholder: 'Search subject by name or code (e.g. ECE2102, Applied, برمجة, د. هشام)...',
       searchNoResults: 'No subjects found matching',
       btnAddSubject: '+ Add Subject',
       subjectAddedToast: 'Subject added successfully!',
-      submitSubjectsBtn: 'Submit Subjects into Website (إدراج المواد في الموقع)',
-      loadSubjectsBtn: 'Load All Subjects into Optimizer',
-      pasteHtmlTab: 'Paste HTML Code',
-      uploadPdfTab: '📄 Upload PDF Timetable',
-      uploadPhotoTab: 'Upload Schedule Photo',
-      importCardSubtitle: 'Paste HTML from your college portal, upload a PDF timetable, or upload a schedule photo',
+      submitSubjectsBtn: 'Add Selected Subjects to Schedule',
+      loadSubjectsBtn: 'Add Selected Subjects',
+      pasteHtmlTab: 'Paste HTML',
+      uploadPdfTab: 'Upload PDF',
+      uploadPhotoTab: 'Upload Photo',
+      importCardTitle: 'Select Your Faculty & Semester Subjects',
+      importCardSubtitle: 'Search the live faculty catalog by course code or professor, or import HTML, PDF, and image timetables',
       pdfDropzoneTitle: 'Drag & drop your PDF timetable here, or click to browse',
       pdfDropzoneSub: 'Supports aSc Timetables & AAST university schedule PDFs (all pages & groups)',
       pdfParsingPages: 'Extracting pages from PDF...',
-      togglePdfText: 'Or paste copied text / OCR from PDF',
+      togglePdfText: 'Paste copied text / OCR from PDF',
       pdfTextPlaceholder: 'Paste copied text or OCR output from the PDF timetable here...',
       parsePdfTextBtn: 'Parse PDF Text',
       pdfModalTitle: 'Select Courses to Import',
@@ -117,29 +118,30 @@ const App = (() => {
       htmlPlaceholder: 'Paste HTML schedule content from your college portal here...',
       parseBtn: 'Parse & Add Course',
       dropzoneTitle: 'Drag & drop schedule photo here, or click to browse',
-      dropzoneSub: 'Supports PNG, JPG screenshots of schedule tables',
+      dropzoneSub: 'Supports PNG and JPG screenshots of schedule tables',
+      registeredCoursesTitle: 'Your Selected Semester Courses',
       noCoursesTitle: 'No Courses Added Yet',
       noCoursesDesc: 'Search for your subjects above, select your faculty/department, paste portal HTML, or upload a PDF timetable.',
-      doctorPrefTitle: 'Doctor & Instructor Preferences',
-      doctorPrefDesc: 'Prioritize preferred professors, triple-click "Favorite" to mandate (guarantee) a doctor (🌟🔒), or click "Avoid" to strictly exclude them from all schedules (🚫).',
-      strictDoctorModeTitle: 'Exhaustive Strict Doctor Search',
-      strictDoctorModeDesc: 'Exhaustively checks 100% of schedule combinations. Guarantees ZERO avoided doctors (🚫) and strictly seeks your desired professors (⭐/🌟). If no combination exists, it verifies all combinations to be mathematically certain.',
+      doctorPrefTitle: 'Rank Preferred Professors & Exclude Unwanted Instructors',
+      doctorPrefDesc: 'Mark Favorite to prioritize a professor, triple-click Favorite to mandate them across all results, or click Avoid to exclude them completely',
+      strictDoctorModeTitle: 'Strict Professor Enforcement',
+      strictDoctorModeDesc: 'Verifies all valid combinations to guarantee zero avoided professors and enforce mandated instructors.',
       strictDoctorToggleLabel: 'Active (Strict)',
       goalsTitle: 'Optimization Weights & Goals',
       gapWeightLabel: 'Minimize Gaps between lectures',
       daysWeightLabel: 'Minimize Campus Days (More Days Off)',
       doctorWeightLabel: 'Prioritize Preferred Doctors',
-      freeDaysTitle: 'Target Free Days (Days Off)',
-      freeDaysDesc: 'Select the days of the week you prefer to take completely off',
+      freeDaysTitle: 'Target Campus Days Off',
+      freeDaysDesc: 'Select the days you prefer to keep completely free from university classes',
       freeDaysLabel: 'Target Free Days (Days Completely Off):',
-      blockedTimesTitle: 'Prohibited / Blocked Times (Training & Busy Hours)',
-      blockedTimesDesc: 'Prohibit specific times (e.g. Saturday 8 AM training). The optimizer will guarantee zero classes are scheduled during these times!',
+      blockedTimesTitle: 'Block Busy Hours & Training Slots',
+      blockedTimesDesc: 'Click any period below to block it. The optimizer guarantees zero classes will be scheduled in blocked slots.',
       blockedPresetsLabel: 'Quick Presets:',
       presetSatTraining: '⚽ Block Saturday 08:30 - 10:20 (Training)',
-      presetEvenings: '🌙 Block All Slots After 4 PM',
+      presetEvenings: 'Block After 4 PM',
       presetClearBlocked: 'Clear All Blocked Slots',
-      clearCacheBtn: 'Clear Cache & Reset',
-      freshStartBtn: 'Fresh Start (Reset All)',
+      clearCacheBtn: 'Reset',
+      freshStartBtn: 'Reset All',
       resetAllPrefsBtn: 'Reset Preferences & Blocked Slots',
       exportTxt: 'Export TXT',
       copyTxt: 'Copy Codes',
@@ -151,51 +153,51 @@ const App = (() => {
       downloadTxtBtn: '💾 Download .txt File',
       txtCopiedToast: 'Schedule text copied to clipboard! 📋',
       txtDownloadedToast: 'Schedule exported to text file! 📄',
-      exportPng: 'Export PNG Image',
-      printSchedule: 'Print Schedule',
-      exportIcs: 'Export to Google Calendar (.ics)',
+      exportPng: 'Export PNG',
+      printSchedule: 'Print Timetable',
+      exportIcs: 'Calendar (.ics)',
       exportJson: 'Save Courses (JSON)',
       importJson: 'Import Courses (JSON)',
       zeroGapsBadge: '⚡ Zero Gaps (No Waiting)',
-      clearAllCourses: 'Clear All Courses',
+      clearAllCourses: 'Clear Courses',
       doctorBadge: '🎓 Doctor',
       instructorBadge: '🔬 TA / Instructor',
       doctorsSubheading: '🎓 Doctors & Professors (Lectures)',
       instructorsSubheading: '🔬 Teaching Assistants (Labs & Sections)',
-      guideBtn: 'Guide ❓',
+      guideBtn: 'Guide',
       guideModalTitle: 'Quick Guide: How to Use the Optimizer',
       dontShowAgain: "Don't show automatically on startup",
       guideGotItBtn: "Got it, Let's Start! 🚀",
       mobileSwipeHint: 'Swipe horizontally to view all periods (8:30 AM - 8:30 PM) 👈👉',
-      rankedOptionsTitle: '🎯 Ranked Clash-Free Options:',
-      arrowKeysHint: 'Use keyboard arrows',
+      rankedOptionsTitle: 'Ranked Clash-Free Timetables',
+      arrowKeysHint: 'Arrow keys',
       prevScheduleBtn: '◀ Previous',
       nextScheduleBtn: 'Next ▶',
       prevSchedule: 'Previous',
       nextSchedule: 'Next',
-      schedulesFilterTitle: 'Schedules Filter & Optimization Priorities',
-      schedulesFilterDesc: 'Strict non-negotiable filters for campus days, gaps, and daily workload, plus instant ranking goals.',
-      filterMaxDays: 'Max Days / Week:',
-      filterMaxGaps: 'Max Gap Slots:',
-      filterMaxClasses: 'Max Classes / Day:',
-      filterMaxOptions: 'Max Schedules to Show:',
+      schedulesFilterTitle: 'Filter by Max Campus Days, Gaps & Ranking Goal',
+      schedulesFilterDesc: 'Set strict limits for campus attendance days, gap periods, and daily class load',
+      filterMaxDays: 'Max Campus Days',
+      filterMaxGaps: 'Max Gap Periods',
+      filterMaxClasses: 'Max Daily Classes',
+      filterMaxOptions: 'Result Limit',
       optAllSchedules: 'All Schedules',
-      optTop5: 'Top 5 Schedules',
-      optTop15: 'Top 15 Schedules',
-      optTop25: 'Top 25 Schedules',
-      optTop50: 'Top 50 Schedules',
-      optTop100: 'Top 100 Schedules',
-      optTop250: 'Top 250 Schedules',
+      optTop5: 'Top 5',
+      optTop15: 'Top 15',
+      optTop25: 'Top 25',
+      optTop50: 'Top 50',
+      optTop100: 'Top 100',
+      optTop250: 'Top 250',
       optAny: 'Any (No restriction)',
-      rankingPresetLabel: 'Ranking Priority (Choose 1 of 4):',
-      presetMinDays: 'Minimum Days',
-      presetMinGaps: 'Minimal Gaps',
-      presetEarly: 'Early Schedule',
-      presetBalanced: 'Balanced',
-      filterMismatchBannerTitle: 'Non-negotiable Filter Mismatch: Showing 1 Unfiltered Schedule for Inspection',
+      rankingPresetLabel: 'Ranking Goal',
+      presetMinDays: 'Fewest Campus Days',
+      presetMinGaps: 'Zero / Minimal Gaps',
+      presetEarly: 'Early Finish',
+      presetBalanced: 'Balanced Score',
+      filterMismatchBannerTitle: 'Filter Conflict: Showing 1 Unfiltered Schedule for Inspection',
       filterConflictModalTitle: 'No Schedules Match Your Filters!',
       filterConflictModalDesc: 'None of the generated schedules satisfy your strict non-negotiable filters. We have provided 1 unfiltered schedule on the timetable so you can inspect where the restriction is exceeded.',
-      resetFiltersBtn: '↺ Reset Filters',
+      resetFiltersBtn: 'Reset Filters',
       viewUnfilteredBtn: 'View Unfiltered Schedule',
       onlineNow: 'Online',
       visitsShort: 'Visits',
@@ -298,6 +300,7 @@ const App = (() => {
       pasteHtmlTab: 'نسخ ولصق كود HTML',
       uploadPdfTab: '📄 رفع جدول PDF',
       uploadPhotoTab: 'رفع صورة / سكرين شوت للجدول',
+      importCardTitle: 'اختر الكلية ومقررات الفصل الدراسي',
       importCardSubtitle: 'الصق كود HTML من موقع الكلية، أو ارفع ملف PDF للجدول، أو ارفع صورة الجدول',
       pdfDropzoneTitle: 'اسحب وأفلت ملف PDF الخاص بالجدول هنا، أو اضغط للاختيار',
       pdfDropzoneSub: 'يدعم جداول aSc Timetables وجداول الأكاديمية البحرية AAST (كل الصفحات والمجموعات)',
@@ -316,6 +319,7 @@ const App = (() => {
       parseBtn: 'استخراج وإضافة المقرر',
       dropzoneTitle: 'اسحب صورة الجدول هنا أو اضغط للاختيار',
       dropzoneSub: 'يدعم صور وسكرين شوت الجداول الدراسية (PNG, JPG)',
+      registeredCoursesTitle: 'المقررات المختارة لهذا الفصل',
       noCoursesTitle: 'لم يتم إضافة مقررات حتى الآن',
       noCoursesDesc: 'ابحث عن موادك بالاسم أو الكود أعلاه، أو اختر الكلية والقسم، أو الصق كود HTML أو ارفع ملف PDF للجدول.',
       doctorPrefTitle: 'تفضيلات الدكاترة والمعيدين',
@@ -692,15 +696,21 @@ const App = (() => {
 
     const langBtn = document.getElementById('btn-lang-toggle');
     if (langBtn) {
-      langBtn.innerHTML = isAr ? 'English 🌐' : 'العربية 🌐';
+      langBtn.textContent = isAr ? 'English' : 'العربية';
     }
 
-    // Update static UI elements
+    // Update static UI elements (preserve any sibling <svg> icons if data-i18n is placed on a button)
     const t = TRANSLATIONS[lang];
     document.querySelectorAll('[data-i18n]').forEach(el => {
       const key = el.getAttribute('data-i18n');
       if (t[key]) {
-        el.textContent = t[key];
+        const hasSvg = el.querySelector && el.querySelector('svg');
+        const labelSpan = hasSvg ? el.querySelector('span:last-of-type') : null;
+        if (labelSpan) {
+          labelSpan.textContent = t[key];
+        } else {
+          el.textContent = t[key];
+        }
       }
     });
 
@@ -1894,8 +1904,8 @@ const App = (() => {
       const submitBtnText = document.getElementById('btn-submit-major-subjects-text');
       if (submitBtnText) {
         submitBtnText.textContent = isAr
-          ? 'إدراج المواد في الموقع (Submit Subjects into Website)'
-          : 'Submit Subjects into Website (إدراج المواد في الموقع)';
+          ? 'إدراج المواد المحددة في الجدول'
+          : 'Add Selected Subjects to Schedule';
       }
     }
   }
@@ -2291,8 +2301,8 @@ const App = (() => {
       const submitBtnText = document.getElementById('btn-submit-major-subjects-text');
       if (submitBtnText) {
         submitBtnText.textContent = isAr
-          ? 'إدراج المواد في الموقع (Submit Subjects into Website)'
-          : 'Submit Subjects into Website (إدراج المواد في الموقع)';
+          ? 'إدراج المواد المحددة في الجدول'
+          : 'Add Selected Subjects to Schedule';
       }
     }
   }
@@ -2687,8 +2697,8 @@ const App = (() => {
       const submitBtnText = document.getElementById('btn-submit-major-subjects-text');
       if (submitBtnText) {
         submitBtnText.textContent = isAr
-          ? 'إدراج المواد في الموقع (Submit Subjects into Website)'
-          : 'Submit Subjects into Website (إدراج المواد في الموقع)';
+          ? 'إدراج المواد المحددة في الجدول'
+          : 'Add Selected Subjects to Schedule';
       }
       return;
     }
@@ -3018,11 +3028,16 @@ const App = (() => {
     if (!container) return;
 
     if (state.courses.length === 0) {
+      const previewHtml = (typeof ScheduleRenderer !== 'undefined' && typeof ScheduleRenderer.renderPreviewFrameHtml === 'function')
+        ? ScheduleRenderer.renderPreviewFrameHtml(state.currentLang)
+        : '';
       container.innerHTML = `
-        <div class="dropzone" style="grid-column: 1 / -1; cursor: default;">
-          <div class="dropzone-icon">📚</div>
-          <div class="dropzone-title" data-i18n="noCoursesTitle">${TRANSLATIONS[state.currentLang].noCoursesTitle}</div>
-          <div class="dropzone-subtitle" data-i18n="noCoursesDesc">${TRANSLATIONS[state.currentLang].noCoursesDesc}</div>
+        <div class="dropzone product-preview-empty" style="grid-column: 1 / -1; cursor: default;">
+          <div>
+            <div class="dropzone-title" data-i18n="noCoursesTitle">${TRANSLATIONS[state.currentLang].noCoursesTitle}</div>
+            <div class="dropzone-subtitle" data-i18n="noCoursesDesc">${TRANSLATIONS[state.currentLang].noCoursesDesc}</div>
+          </div>
+          ${previewHtml}
         </div>
       `;
       return;
@@ -4864,7 +4879,7 @@ const App = (() => {
 
           <div class="manual-course-groups-row">
             ${visibleGroups.length === 0 ? `
-              <div style="font-size: 0.82rem; color: var(--text-muted); padding: 12px 16px; background: var(--bg-secondary); border-radius: var(--radius-md); border: 1px dashed var(--border-color); font-style: italic; width: 100%;">
+              <div style="font-size: 0.82rem; color: var(--text-muted); padding: 12px 16px; background: var(--bg-secondary); border-radius: var(--radius-md); border: 1px solid var(--border-subtle); width: 100%;">
                 ${isAr
                   ? 'تم إخفاء مجموعات هذا المقرر نظراً لاستبعاد دكاترتها أو وجود دكتور إجباري. يمكنك إلغاء تفعيل خيار "إخفاء الدكاترة المستبعدين" بالأعلى لعرض كافة المجموعات.'
                   : 'All groups for this course are hidden by doctor preferences (avoided or mandated filter). Uncheck "Hide Avoided Doctors" above to display all groups.'}
@@ -6032,13 +6047,7 @@ const App = (() => {
     } else {
       if (summaryContainer) summaryContainer.innerHTML = '';
       if (timetableContainer) {
-        timetableContainer.innerHTML = `
-          <div class="empty-state" style="text-align: center; padding: 40px;">
-            <div style="font-size: 48px; margin-bottom: 12px;">📅</div>
-            <h3>${state.currentLang === 'ar' ? 'لا يوجد جدول مولّد حالياً' : 'No Schedule Generated Yet'}</h3>
-            <p style="color: var(--text-secondary);">${state.currentLang === 'ar' ? 'اضغط على زر "توليد أفضل الجداول" في الأعلى للبدء.' : 'Click "Find Best Schedules" to compute conflict-free options.'}</p>
-          </div>
-        `;
+        ScheduleRenderer.renderTimetable(null, timetableContainer, state.currentLang, state.blockedTimes, state.courses);
       }
     }
   }
