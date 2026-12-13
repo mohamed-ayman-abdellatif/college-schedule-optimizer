@@ -3770,6 +3770,24 @@ input[type="number"] {
   font-weight: 600;
 }
 
+/* Ramadan Time Toggle Button State */
+.btn-ramadan-toggle {
+  transition: all var(--transition-fast);
+}
+
+.btn-ramadan-toggle.is-active {
+  background: rgba(245, 158, 11, 0.15);
+  color: #F59E0B;
+  border-color: #F59E0B;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.2);
+}
+
+[data-theme="light"] .btn-ramadan-toggle.is-active {
+  background: rgba(217, 119, 6, 0.12);
+  color: #B45309;
+  border-color: #D97706;
+}
 
 /* Preserve mobile compact spacing & typography after the refinement layer */
 @media (max-width: 768px) {

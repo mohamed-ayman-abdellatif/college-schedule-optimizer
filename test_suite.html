@@ -41,6 +41,13 @@
     <div id="blocked-painter-grid"></div>
     <div id="blocked-list-container"></div>
     <div id="stat-courses-count"></div>
+    <button id="btn-ramadan-time" class="btn-ramadan-toggle" aria-pressed="false"><span data-i18n="ramadanTimeBtn">Ramadan Time</span></button>
+    <span id="timetable-matrix-title"></span>
+    <button id="btn-find-schedules-header"><svg class="ui-icon" viewBox="0 0 24 24"></svg><span data-i18n="findSchedulesBtn">Find Best Schedules</span></button>
+    <span id="fixture-import-title" data-i18n="importCardTitle"></span>
+    <span id="fixture-courses-title" data-i18n="registeredCoursesTitle"></span>
+    <span id="fixture-preset-evenings" data-i18n="presetEvenings"></span>
+    <div id="timetable-render-container"></div>
   </div>
 
   <script>
@@ -9722,6 +9729,141 @@ ME D Abdelgawad Matar
       );
     } catch (err) {
       assert('Suite 51 executed without throwing error', false, err.stack || err.message);
+    }
+
+    // =========================================================================
+    // SUITE 52: Ramadan Time Mode, Exporter Parity & i18n SVG Preservation
+    // =========================================================================
+    try {
+      // 1. ScheduleRenderer.setRamadanTime toggles PERIOD_TIMES, PERIOD_BLOCKS, and formatSlotTimeRange
+      ScheduleRenderer.setRamadanTime(true);
+      assert('Suite 52: setRamadanTime(true) updates PERIOD_TIMES and PERIOD_BLOCKS to 9:00 AM 1-hour slots',
+        ScheduleRenderer.isRamadanTime() === true &&
+        ScheduleRenderer.PERIOD_TIMES[1] === '09:00 - 09:30' &&
+        ScheduleRenderer.PERIOD_TIMES[12] === '14:30 - 15:00' &&
+        ScheduleRenderer.PERIOD_BLOCKS[0].time === '09:00 - 10:00' &&
+        ScheduleRenderer.PERIOD_BLOCKS[5].time === '02:00 - 03:00' &&
+        ScheduleRenderer.formatSlotTimeRange(1, 2) === '09:00 - 10:00'
+      );
+
+      // 2. Shared preview empty-state reflects Ramadan Time
+      const ramadanPreview = ScheduleRenderer.renderPreviewFrameHtml('en');
+      assert('Suite 52: Shared empty-state preview renders Ramadan P1-P4 headers when enabled',
+        ramadanPreview.includes('P1 (09:00)') && ramadanPreview.includes('P4 (12:00)') && !ramadanPreview.includes('P1 (08:30)')
+      );
+
+      // 3. ICS export uses Ramadan start/end times
+      const ramadanSol = {
+        rank: 1,
+        totalGapSlots: 0,
+        activeDaysCount: 1,
+        sessions: [{
+          courseCode: 'ECE2102',
+          courseName: 'Applied Programming',
+          type: 'Lect.',
+          group: 'B',
+          day: 'Saturday',
+          startSlot: 1,
+          endSlot: 2,
+          instructor: 'Dr. Test',
+          color: '#3B82F6'
+        }]
+      };
+      const icsRamadan = ScheduleExporter.generateIcs(ramadanSol);
+      assert('Suite 52: ICS export emits 09:00-10:00 timestamps when Ramadan Time is enabled',
+        Boolean(icsRamadan) && icsRamadan.includes('T090000') && icsRamadan.includes('T100000')
+      );
+
+      // 4. PNG export draws Ramadan PERIOD_BLOCKS headers and banner
+      const origCreateEl = document.createElement.bind(document);
+      const drawnTexts = [];
+      document.createElement = function(tag) {
+        if (String(tag).toLowerCase() === 'canvas') {
+          return {
+            width: 0,
+            height: 0,
+            getContext: () => ({
+              fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '',
+              fillRect: () => {}, strokeRect: () => {}, beginPath: () => {},
+              roundRect: () => {}, fill: () => {},
+              measureText: (t) => ({ width: String(t).length * 7 }),
+              fillText: (txt) => drawnTexts.push(String(txt))
+            }),
+            toDataURL: () => 'data:image/png;base64,'
+          };
+        }
+        if (String(tag).toLowerCase() === 'a') {
+          return { download: '', href: '', click: () => {} };
+        }
+        return origCreateEl(tag);
+      };
+      try {
+        ScheduleExporter.exportToPng(ramadanSol, 'ramadan_test.png');
+      } finally {
+        document.createElement = origCreateEl;
+      }
+      assert('Suite 52: PNG export renders Ramadan Time period headers (P1 09:00-10:00, P6 02:00-03:00)',
+        drawnTexts.some(t => t.includes('P1 (09:00-10:00)')) &&
+        drawnTexts.some(t => t.includes('P6 (02:00-03:00)')) &&
+        drawnTexts.some(t => t.includes('Ramadan Time'))
+      );
+
+      // 5. Restoring Standard Time resets PERIOD_TIMES, PERIOD_BLOCKS, preview, and ICS
+      ScheduleRenderer.setRamadanTime(false);
+      const stdPreview = ScheduleRenderer.renderPreviewFrameHtml('en');
+      const icsStandard = ScheduleExporter.generateIcs(ramadanSol);
+      assert('Suite 52: setRamadanTime(false) restores Standard Time across renderer, preview, and ICS',
+        ScheduleRenderer.isRamadanTime() === false &&
+        ScheduleRenderer.PERIOD_TIMES[1] === '08:30 - 09:30' &&
+        ScheduleRenderer.PERIOD_BLOCKS[0].time === '08:30 - 10:30' &&
+        ScheduleRenderer.formatSlotTimeRange(1, 2) === '08:30 - 10:30' &&
+        stdPreview.includes('P1 (08:30)') &&
+        Boolean(icsStandard) && icsStandard.includes('T083000') && icsStandard.includes('T103000')
+      );
+
+      // 6. App.toggleRamadanTime persists localStorage, updates button state, title, and evening preset label
+      if (App.isRamadanTime()) App.toggleRamadanTime();
+      App.toggleRamadanTime();
+      const ramadanBtn = document.getElementById('btn-ramadan-time');
+      const matrixTitle = document.getElementById('timetable-matrix-title');
+      const eveningLabel = document.getElementById('fixture-preset-evenings');
+      assert('Suite 52: App.toggleRamadanTime() enables Ramadan state, persists sched_ramadan_time, and updates UI labels',
+        App.isRamadanTime() === true &&
+        localStorage.getItem('sched_ramadan_time') === 'true' &&
+        ramadanBtn.classList.contains('is-active') &&
+        ramadanBtn.getAttribute('aria-pressed') === 'true' &&
+        matrixTitle.textContent.includes('9:00 AM') &&
+        eveningLabel.textContent.includes('1 PM')
+      );
+
+      // 7. Language toggle preserves <svg> inside CTA buttons and translates new keys + Ramadan Arabic title
+      App.toggleLanguage(); // en -> ar
+      const ctaBtn = document.getElementById('btn-find-schedules-header');
+      const importTitleEl = document.getElementById('fixture-import-title');
+      const coursesTitleEl = document.getElementById('fixture-courses-title');
+      assert('Suite 52: updateLanguage() preserves <svg> icon in CTA button and translates new keys + Ramadan title to Arabic',
+        Boolean(ctaBtn.querySelector('svg.ui-icon')) &&
+        ctaBtn.textContent.includes('توليد أفضل الجداول') &&
+        importTitleEl.textContent.includes('اختر الكلية') &&
+        coursesTitleEl.textContent.includes('المقررات المختارة') &&
+        matrixTitle.textContent.includes('توقيت رمضان')
+      );
+
+      // Clean up back to English & Standard Time
+      App.toggleLanguage(); // ar -> en
+      App.toggleRamadanTime(); // true -> false
+      assert('Suite 52: Restoring English and Standard Time resets button state, storage, and labels',
+        App.isRamadanTime() === false &&
+        localStorage.getItem('sched_ramadan_time') === 'false' &&
+        !ramadanBtn.classList.contains('is-active') &&
+        ramadanBtn.getAttribute('aria-pressed') === 'false' &&
+        matrixTitle.textContent.includes('8:30 AM') &&
+        Boolean(ctaBtn.querySelector('svg.ui-icon')) &&
+        importTitleEl.textContent === 'Select Your Faculty & Semester Subjects' &&
+        coursesTitleEl.textContent === 'Your Selected Semester Courses'
+      );
+    } catch (err) {
+      assert('Suite 52 executed without throwing error', false, err.stack || err.message);
     }
 
     // Summary

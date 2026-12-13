@@ -50,6 +50,10 @@
           <svg class="ui-icon" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>
           <span data-i18n="clearCacheBtn">Reset</span>
         </button>
+        <button id="btn-ramadan-time" class="btn btn-outline btn-sm btn-ramadan-toggle" onclick="App.toggleRamadanTime()" title="Switch period times from 8:30 AM (2h) to Ramadan Time: 9:00 AM start & 1-hour lectures" aria-pressed="false">
+          <svg class="ui-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          <span data-i18n="ramadanTimeBtn">Ramadan Time</span>
+        </button>
         <button id="btn-find-schedules-header" class="btn btn-primary btn-cta btn-sm">
           <svg class="ui-icon" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
           <span data-i18n="findSchedulesBtn">Find Best Schedules</span>
@@ -624,6 +628,10 @@
             </div>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button id="btn-ramadan-time-timetable" type="button" class="btn btn-outline btn-sm btn-ramadan-toggle" onclick="App.toggleRamadanTime()" title="Switch period times from 8:30 AM (2h) to Ramadan Time: 9:00 AM start & 1-hour lectures" aria-pressed="false">
+              <svg class="ui-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+              <span data-i18n="ramadanTimeBtn">Ramadan Time</span>
+            </button>
             <button id="btn-export-txt" class="btn btn-secondary btn-sm" data-i18n="exportTxt">
               <span>Export TXT</span>
             </button>

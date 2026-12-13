@@ -34,8 +34,8 @@ const ScheduleExporter = (() => {
     solution.sessions.forEach((session, idx) => {
       const dayByDay = DAY_ICS_MAP[session.day] || 'MO';
       const timeRange = ScheduleRenderer.formatSlotTimeRange(session.startSlot, session.endSlot);
-      const startParts = (ScheduleRenderer.PERIOD_TIMES[session.startSlot] || '08:30').split(' - ')[0].split(':');
-      const endParts = (ScheduleRenderer.PERIOD_TIMES[session.endSlot] || '10:20').split(' - ')[1].split(':');
+      const startParts = (ScheduleRenderer.PERIOD_TIMES[session.startSlot] || '08:30 - 09:30').split(' - ')[0].split(':');
+      const endParts = (ScheduleRenderer.PERIOD_TIMES[session.endSlot] || '09:30 - 10:30').split(' - ')[1].split(':');
 
       const startH = (startParts[0] || '08').padStart(2, '0');
       const startM = (startParts[1] || '30').padStart(2, '0');
@@ -102,10 +102,11 @@ const ScheduleExporter = (() => {
     ctx.font = 'bold 28px "Segoe UI", Tahoma, sans-serif';
     ctx.fillText(`College Timetable - Option #${solution.rank || 1}`, 50, 50);
 
+    const isRamadan = typeof ScheduleRenderer !== 'undefined' && typeof ScheduleRenderer.isRamadanTime === 'function' && ScheduleRenderer.isRamadanTime();
     ctx.font = '16px "Segoe UI", Tahoma, sans-serif';
     ctx.fillStyle = '#94A3B8';
     ctx.fillText(
-      `Gaps: ${solution.totalGapSlots} slots | Campus Days: ${solution.activeDaysCount} | Zero Clashes Guaranteed`,
+      `Gaps: ${solution.totalGapSlots} slots | Campus Days: ${solution.activeDaysCount} | Zero Clashes Guaranteed${isRamadan ? ' | Ramadan Time (9:00 AM - 3:00 PM)' : ''}`,
       50,
       80
     );
@@ -121,14 +122,20 @@ const ScheduleExporter = (() => {
     const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
     const dayH = gridHeight / DAYS.length;
 
-    const PERIOD_LABELS = [
-      { name: 'P1', time: '08:30-10:30' },
-      { name: 'P2', time: '10:30-12:30' },
-      { name: 'P3', time: '12:30-02:30' },
-      { name: 'P4', time: '02:30-04:30' },
-      { name: 'P5', time: '04:30-06:30' },
-      { name: 'P6', time: '06:30-08:30' }
-    ];
+    const periodBlocks = (typeof ScheduleRenderer !== 'undefined' && Array.isArray(ScheduleRenderer.PERIOD_BLOCKS) && ScheduleRenderer.PERIOD_BLOCKS.length === totalPeriods)
+      ? ScheduleRenderer.PERIOD_BLOCKS
+      : [
+          { num: 1, time: '08:30 - 10:30' },
+          { num: 2, time: '10:30 - 12:30' },
+          { num: 3, time: '12:30 - 02:30' },
+          { num: 4, time: '02:30 - 04:30' },
+          { num: 5, time: '04:30 - 06:30' },
+          { num: 6, time: '06:30 - 08:30' }
+        ];
+    const PERIOD_LABELS = periodBlocks.map(pb => ({
+      name: `P${pb.num}`,
+      time: String(pb.time || '').replace(/\s*-\s*/, '-')
+    }));
 
     // Draw Slot Headers
     for (let p = 1; p <= totalPeriods; p++) {
@@ -421,6 +428,7 @@ const ScheduleExporter = (() => {
   }
 
   return {
+    generateIcs,
     downloadIcsFile,
     exportToPng,
     printTimetable,

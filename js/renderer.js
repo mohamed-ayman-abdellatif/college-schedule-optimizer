@@ -14,8 +14,8 @@ const ScheduleRenderer = (() => {
     { key: 'Thursday', en: 'Thursday', ar: 'الخميس' }
   ];
 
-  // Egyptian/AASTMT university period times: 8:30 AM to 8:30 PM (6 2-hour blocks)
-  const PERIOD_TIMES = {
+  // Egyptian/AASTMT university period times: Standard (8:30 AM, 2h periods) vs Ramadan Time (9:00 AM, 1h periods)
+  const STANDARD_PERIOD_TIMES = {
     1: '08:30 - 09:30',
     2: '09:30 - 10:30',
     3: '10:30 - 11:30',
@@ -30,7 +30,22 @@ const ScheduleRenderer = (() => {
     12: '19:30 - 20:30'
   };
 
-  const PERIOD_BLOCKS = [
+  const RAMADAN_PERIOD_TIMES = {
+    1: '09:00 - 09:30',
+    2: '09:30 - 10:00',
+    3: '10:00 - 10:30',
+    4: '10:30 - 11:00',
+    5: '11:00 - 11:30',
+    6: '11:30 - 12:00',
+    7: '12:00 - 12:30',
+    8: '12:30 - 13:00',
+    9: '13:00 - 13:30',
+    10: '13:30 - 14:00',
+    11: '14:00 - 14:30',
+    12: '14:30 - 15:00'
+  };
+
+  const STANDARD_PERIOD_BLOCKS = [
     { num: 1, nameEn: 'Period 1', nameAr: 'الفترة 1', time: '08:30 - 10:30', startSlot: 1, endSlot: 2 },
     { num: 2, nameEn: 'Period 2', nameAr: 'الفترة 2', time: '10:30 - 12:30', startSlot: 3, endSlot: 4 },
     { num: 3, nameEn: 'Period 3', nameAr: 'الفترة 3', time: '12:30 - 02:30', startSlot: 5, endSlot: 6 },
@@ -38,6 +53,43 @@ const ScheduleRenderer = (() => {
     { num: 5, nameEn: 'Period 5', nameAr: 'الفترة 5', time: '04:30 - 06:30', startSlot: 9, endSlot: 10 },
     { num: 6, nameEn: 'Period 6', nameAr: 'الفترة 6', time: '06:30 - 08:30', startSlot: 11, endSlot: 12 }
   ];
+
+  const RAMADAN_PERIOD_BLOCKS = [
+    { num: 1, nameEn: 'Period 1', nameAr: 'الفترة 1', time: '09:00 - 10:00', startSlot: 1, endSlot: 2 },
+    { num: 2, nameEn: 'Period 2', nameAr: 'الفترة 2', time: '10:00 - 11:00', startSlot: 3, endSlot: 4 },
+    { num: 3, nameEn: 'Period 3', nameAr: 'الفترة 3', time: '11:00 - 12:00', startSlot: 5, endSlot: 6 },
+    { num: 4, nameEn: 'Period 4', nameAr: 'الفترة 4', time: '12:00 - 01:00', startSlot: 7, endSlot: 8 },
+    { num: 5, nameEn: 'Period 5', nameAr: 'الفترة 5', time: '01:00 - 02:00', startSlot: 9, endSlot: 10 },
+    { num: 6, nameEn: 'Period 6', nameAr: 'الفترة 6', time: '02:00 - 03:00', startSlot: 11, endSlot: 12 }
+  ];
+
+  const PERIOD_TIMES = { ...STANDARD_PERIOD_TIMES };
+  const PERIOD_BLOCKS = STANDARD_PERIOD_BLOCKS.map(b => ({ ...b }));
+  let ramadanTimeEnabled = false;
+
+  /**
+   * Switches between Standard Time (8:30 AM start, 2-hour periods)
+   * and Ramadan Time (9:00 AM start, 1-hour periods).
+   */
+  function setRamadanTime(enabled) {
+    ramadanTimeEnabled = Boolean(enabled);
+    const sourceTimes = ramadanTimeEnabled ? RAMADAN_PERIOD_TIMES : STANDARD_PERIOD_TIMES;
+    const sourceBlocks = ramadanTimeEnabled ? RAMADAN_PERIOD_BLOCKS : STANDARD_PERIOD_BLOCKS;
+
+    Object.keys(sourceTimes).forEach(k => {
+      PERIOD_TIMES[k] = sourceTimes[k];
+    });
+    sourceBlocks.forEach((b, idx) => {
+      if (PERIOD_BLOCKS[idx]) {
+        PERIOD_BLOCKS[idx].time = b.time;
+      }
+    });
+    return ramadanTimeEnabled;
+  }
+
+  function isRamadanTime() {
+    return ramadanTimeEnabled;
+  }
 
   /**
    * Helper to convert HEX to RGBA for prominent subject color highlighting
@@ -274,10 +326,10 @@ const ScheduleRenderer = (() => {
 
   function renderPreviewFrameHtml(lang = 'en') {
     const isArEmpty = lang === 'ar';
-    const p1Label = 'P1 (08:30)';
-    const p2Label = 'P2 (10:30)';
-    const p3Label = 'P3 (12:30)';
-    const p4Label = 'P4 (14:30)';
+    const p1Label = ramadanTimeEnabled ? 'P1 (09:00)' : 'P1 (08:30)';
+    const p2Label = ramadanTimeEnabled ? 'P2 (10:00)' : 'P2 (10:30)';
+    const p3Label = ramadanTimeEnabled ? 'P3 (11:00)' : 'P3 (12:30)';
+    const p4Label = ramadanTimeEnabled ? 'P4 (12:00)' : 'P4 (14:30)';
     return `
       <div class="product-preview-frame" aria-hidden="true">
         <div class="product-preview-grid">
@@ -531,13 +583,15 @@ const ScheduleRenderer = (() => {
     agendaHtml += `</div>`;
 
     // ==========================================
-    // 2. BUILD 6-PERIOD TIMETABLE GRID (8:30 AM - 8:30 PM)
+    // 2. BUILD 6-PERIOD TIMETABLE GRID
     // ==========================================
     const TOTAL_PERIODS = 6;
+    const spanTextEn = ramadanTimeEnabled ? '9:00 AM - 3:00 PM • Ramadan Time (1h)' : '8:30 AM - 8:30 PM';
+    const spanTextAr = ramadanTimeEnabled ? '9:00 ص - 3:00 م • توقيت رمضان (ساعة)' : '8:30 ص - 8:30 م';
     let gridHtml = `
       <div class="timetable-wrapper">
         <div class="mobile-scroll-hint" style="margin: 8px 10px;">
-          <span>👈</span> <span>${isAr ? 'اسحب أفقياً لتصفح جميع الفترات (8:30 ص - 8:30 م)' : 'Swipe horizontally to view all periods (8:30 AM - 8:30 PM)'}</span> <span>👉</span>
+          <span>👈</span> <span>${isAr ? `اسحب أفقياً لتصفح جميع الفترات (${spanTextAr})` : `Swipe horizontally to view all periods (${spanTextEn})`}</span> <span>👉</span>
         </div>
         <div class="timetable-grid" style="grid-template-columns: minmax(85px, 110px) repeat(${TOTAL_PERIODS}, minmax(130px, 1fr));">
           <!-- Header Corner -->
@@ -820,7 +874,7 @@ const ScheduleRenderer = (() => {
             <span>📱</span> <span>${isAr ? 'جدول يومي (مخصص للموبايل)' : 'Daily Agenda (Mobile View)'}</span>
           </button>
           <button id="btn-view-grid" class="view-switch-btn ${effectiveView === 'grid' ? 'active' : ''}" onclick="ScheduleRenderer.setViewMode('grid')">
-            <span>🗓️</span> <span>${isAr ? 'الجدول الأسبوعي (8:30 ص - 8:30 م)' : 'Weekly Grid (8:30 AM - 8:30 PM)'}</span>
+            <span>🗓️</span> <span>${isAr ? `الجدول الأسبوعي (${spanTextAr})` : `Weekly Grid (${spanTextEn})`}</span>
           </button>
         </div>
 
@@ -903,6 +957,12 @@ const ScheduleRenderer = (() => {
     DAYS,
     PERIOD_TIMES,
     PERIOD_BLOCKS,
+    STANDARD_PERIOD_TIMES,
+    RAMADAN_PERIOD_TIMES,
+    STANDARD_PERIOD_BLOCKS,
+    RAMADAN_PERIOD_BLOCKS,
+    setRamadanTime,
+    isRamadanTime,
     renderPreviewFrameHtml,
     renderTimetable,
     renderSolutionSummary,

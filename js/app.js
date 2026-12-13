@@ -59,7 +59,8 @@ const App = (() => {
     },
     majorCatalog: null,
     subjectsIndex: [],
-    isSyncingRepo: false
+    isSyncingRepo: false,
+    isRamadanTime: false
   };
 
   // Translations
@@ -262,7 +263,10 @@ const App = (() => {
       loadingStep2: 'Filtering blocked times and free days...',
       loadingStep3: 'Applying doctor preferences and calculating gaps...',
       loadingStep4: 'Ranking clash-free schedules...',
-      loadingFooterTip: '⚡ Please wait a moment while the optimizer computes the best clash-free schedules for you!'
+      loadingFooterTip: '⚡ Please wait a moment while the optimizer computes the best clash-free schedules for you!',
+      ramadanTimeBtn: 'Ramadan Time',
+      ramadanTimeOnToast: 'Ramadan Time enabled (Starts 9:00 AM, 1-hour lectures)',
+      ramadanTimeOffToast: 'Standard Time restored (Starts 8:30 AM, 2-hour periods)'
     },
     ar: {
       appTitle: 'محول ومحسن الجداول الجامعية',
@@ -462,7 +466,10 @@ const App = (() => {
       loadingStep2: 'استبعاد أوقات التدريب المحظورة وأيام الفراغ...',
       loadingStep3: 'تطبيق تفضيلات الدكاترة وحساب فترات الفراغ...',
       loadingStep4: 'ترتيب أفضل الجداول الخالية من التعارض...',
-      loadingFooterTip: '⚡ انتظر لحظات بينما يقوم المحسن باكتشاف أفضل توافقات الجداول بدون تعارض!'
+      loadingFooterTip: '⚡ انتظر لحظات بينما يقوم المحسن باكتشاف أفضل توافقات الجداول بدون تعارض!',
+      ramadanTimeBtn: 'توقيت رمضان',
+      ramadanTimeOnToast: 'تم تفعيل توقيت رمضان (تبدأ المحاضرات 9:00 ص ولمدة ساعة واحدة)',
+      ramadanTimeOffToast: 'تمت استعادة التوقيت العادي (تبدأ المحاضرات 8:30 ص ولمدة ساعتين)'
     }
   };
 
@@ -479,6 +486,7 @@ const App = (() => {
     loadStateFromStorage();
     setupEventListeners();
     updateTheme();
+    updateRamadanTimeUI();
     updateLanguage();
 
     renderCoursesList();
@@ -531,6 +539,7 @@ const App = (() => {
       localStorage.setItem('sched_is_sample', JSON.stringify(state.isSampleData === true));
       localStorage.setItem('sched_theme', state.currentTheme);
       localStorage.setItem('sched_lang', state.currentLang);
+      localStorage.setItem('sched_ramadan_time', JSON.stringify(state.isRamadanTime === true));
     } catch (e) {
       console.warn('Storage save failed:', e);
     }
@@ -660,6 +669,14 @@ const App = (() => {
 
       const storedLang = localStorage.getItem('sched_lang');
       if (storedLang) state.currentLang = storedLang;
+
+      const storedRamadan = localStorage.getItem('sched_ramadan_time');
+      if (storedRamadan !== null) {
+        state.isRamadanTime = (storedRamadan === 'true');
+      }
+      if (typeof ScheduleRenderer !== 'undefined' && typeof ScheduleRenderer.setRamadanTime === 'function') {
+        ScheduleRenderer.setRamadanTime(state.isRamadanTime);
+      }
     } catch (e) {
       console.warn('Storage load failed:', e);
     }
@@ -680,6 +697,64 @@ const App = (() => {
     if (themeBtn) {
       themeBtn.innerHTML = state.currentTheme === 'dark' ? '☀️' : '🌙';
     }
+  }
+
+  function toggleRamadanTime() {
+    state.isRamadanTime = !state.isRamadanTime;
+    if (typeof ScheduleRenderer !== 'undefined' && typeof ScheduleRenderer.setRamadanTime === 'function') {
+      ScheduleRenderer.setRamadanTime(state.isRamadanTime);
+    }
+    updateRamadanTimeUI();
+    saveStateToStorage();
+
+    // Refresh all time-dependent views immediately
+    renderCoursesList();
+    renderBlockedPainter();
+    renderBlockedList();
+    renderCurrentSolution();
+    if (state.currentTab === 'manual') {
+      renderManualMode();
+    }
+
+    const t = TRANSLATIONS[state.currentLang] || TRANSLATIONS.en;
+    showToast(
+      state.isRamadanTime ? t.ramadanTimeOnToast : t.ramadanTimeOffToast,
+      'info'
+    );
+  }
+
+  function updateRamadanTimeUI() {
+    const isAr = state.currentLang === 'ar';
+    const isRamadan = Boolean(state.isRamadanTime);
+    document.querySelectorAll('.btn-ramadan-toggle').forEach(btn => {
+      btn.classList.toggle('is-active', isRamadan);
+      btn.setAttribute('aria-pressed', isRamadan ? 'true' : 'false');
+      const labelEl = btn.querySelector('[data-i18n="ramadanTimeBtn"]');
+      if (labelEl) {
+        labelEl.textContent = isAr
+          ? (isRamadan ? 'توقيت رمضان (9:00 - ساعة)' : 'توقيت رمضان')
+          : (isRamadan ? 'Ramadan Time (9:00 • 1h)' : 'Ramadan Time');
+      }
+    });
+
+    const titleEl = document.getElementById('timetable-matrix-title');
+    if (titleEl) {
+      titleEl.textContent = isAr
+        ? (isRamadan ? 'الجدول الأسبوعي — توقيت رمضان (9:00 ص – 3:00 م • المحاضرة ساعة)' : 'الجدول الأسبوعي (8:30 ص – 8:30 م)')
+        : (isRamadan ? 'Weekly Timetable Matrix — Ramadan Time (9:00 AM – 3:00 PM • 1h Lectures)' : 'Weekly Timetable Matrix (8:30 AM – 8:30 PM)');
+    }
+
+    document.querySelectorAll('[data-i18n="presetEvenings"]').forEach(el => {
+      el.textContent = isAr
+        ? (isRamadan ? 'حظر الفترات بعد 1:00 ظهراً' : 'حظر الفترات المسائية بعد 4 عصراً')
+        : (isRamadan ? 'Block After 1 PM' : 'Block After 4 PM');
+    });
+
+    document.querySelectorAll('[data-i18n="manualTimetableDesc"]').forEach(el => {
+      el.textContent = isAr
+        ? (isRamadan ? 'جدول تفاعلي (9:00 ص - 3:00 م • توقيت رمضان) يعرض اختياراتك اليدوية وأي تعارضات بالألوان الفورية' : TRANSLATIONS.ar.manualTimetableDesc)
+        : (isRamadan ? 'Interactive schedule (9:00 AM - 3:00 PM • Ramadan Time) showing your custom selections and any time overlaps' : TRANSLATIONS.en.manualTimetableDesc);
+    });
   }
 
   function toggleLanguage() {
@@ -747,6 +822,9 @@ const App = (() => {
     }
 
     updateStrictDoctorToggleLabel();
+    updateRamadanTimeUI();
+    renderBlockedPainter();
+    renderBlockedList();
   }
 
   function updateStrictDoctorToggleLabel() {
@@ -6910,7 +6988,10 @@ const App = (() => {
           }
         }
       });
-      showToast(isAr ? 'تم حظر الفترات المسائية بعد 4:30 عصراً' : 'Blocked all evening slots after 4:30 PM!', 'info');
+      const eveningMsg = state.isRamadanTime
+        ? (isAr ? 'تم حظر الفترات بعد 1:00 ظهراً (توقيت رمضان)' : 'Blocked all afternoon slots after 1:00 PM (Ramadan Time)!')
+        : (isAr ? 'تم حظر الفترات المسائية بعد 4:30 عصراً' : 'Blocked all evening slots after 4:30 PM!');
+      showToast(eveningMsg, 'info');
     } else if (type === 'clear') {
       state.blockedTimes = [];
       showToast(isAr ? 'تم مسح جميع الأوقات المحظورة' : 'Cleared all blocked times.', 'info');
@@ -6979,7 +7060,8 @@ const App = (() => {
         'sched_major_id',
         'sched_major_json',
         'sched_major_catalog',
-        'sched_subjects_index'
+        'sched_subjects_index',
+        'sched_ramadan_time'
       ];
       keys.forEach(k => localStorage.removeItem(k));
     } catch (e) {
@@ -7385,7 +7467,9 @@ const App = (() => {
     getSelectedDepartment: () => state.selectedDepartment,
     getSelectedPeriod: () => state.selectedPeriod,
     getDiscoveredMajorCourses: () => state.discoveredMajorCourses,
-    getCourses: () => state.courses
+    getCourses: () => state.courses,
+    toggleRamadanTime,
+    isRamadanTime: () => state.isRamadanTime
   };
 
   return window.App;
