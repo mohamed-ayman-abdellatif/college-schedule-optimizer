@@ -10,3 +10,7 @@ Thumbs.db
 # Large local recordings
 *.mht
 guide/
+
+# Local knowledge graph output
+graphify-out/
+
