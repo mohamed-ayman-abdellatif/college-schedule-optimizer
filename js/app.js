@@ -60,8 +60,250 @@ const App = (() => {
     majorCatalog: null,
     subjectsIndex: [],
     isSyncingRepo: false,
-    isRamadanTime: false
+    isRamadanTime: false,
+    isOptimizing: false,
+    searchActiveIndex: -1
   };
+
+  let appListenersInitialized = false;
+  let majorListenersInitialized = false;
+  let lastFocusedBeforeModal = null;
+  let pdfJsLoadPromise = null;
+
+  /**
+   * Escape HTML special characters to prevent DOM XSS.
+   */
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Sanitize CSS color values to prevent style injection.
+   */
+  function sanitizeColor(color, fallback = '#3B82F6') {
+    if (!color || typeof color !== 'string') return fallback;
+    const c = color.trim();
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c)) return c;
+    if (/^(?:rgb|rgba|hsl|hsla)\(\s*[0-9.,%\s\/]+\)$/i.test(c)) return c;
+    if (/^var\(--[a-z0-9\-]+\)$/i.test(c)) return c;
+    return fallback;
+  }
+
+  /**
+   * Strip prototype-pollution keys from parsed JSON objects.
+   */
+  function stripUnsafeKeys(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const k of Object.keys(obj)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = obj[k];
+    }
+    return out;
+  }
+
+  /**
+   * Validate schema of imported course JSON arrays before storing.
+   */
+  function validateImportedCourses(arr) {
+    if (!Array.isArray(arr)) return null;
+    const valid = [];
+    for (const item of arr) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const code = typeof item.code === 'string' ? item.code.trim() : (typeof item.id === 'string' ? item.id.trim() : '');
+      const name = typeof item.name === 'string' ? item.name.trim() : code;
+      if (!code && !name) continue;
+      if (!Array.isArray(item.groups)) continue;
+      valid.push({
+        ...stripUnsafeKeys(item),
+        id: (typeof item.id === 'string' && item.id.trim()) ? item.id.trim() : code,
+        code: code || name,
+        name: name || code,
+        color: sanitizeColor(item.color, '#3B82F6')
+      });
+    }
+    return valid;
+  }
+
+  /**
+   * Arabic/English search normalizer (unifies أإآ→ا, ة→ه, ى→ي, removes tashkeel/tatweel and collapses code spaces).
+   */
+  function normalizeSearchText(str) {
+    if (!str) return '';
+    return String(str)
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/ـ/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /**
+   * Lightweight IndexedDB cache for oversized catalog/index JSONs (avoids 5MB localStorage quota overflow).
+   * Falls back silently when indexedDB is unavailable (private mode / headless VM).
+   */
+  const CatalogCache = (() => {
+    const DB_NAME = 'cso_catalog_cache_db';
+    const STORE_NAME = 'blobs';
+    let dbPromise = null;
+
+    function openDb() {
+      if (dbPromise) return dbPromise;
+      if (typeof indexedDB === 'undefined' || !indexedDB) {
+        return Promise.resolve(null);
+      }
+      dbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+              db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+      return dbPromise;
+    }
+
+    async function get(key) {
+      const db = await openDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function set(key, value, meta = {}) {
+      const db = await openDb();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put({ key, value, updatedAt: Date.now(), ...meta });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) {
+          resolve(false);
+        }
+      });
+    }
+
+    async function remove(key) {
+      const db = await openDb();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) {
+          resolve(false);
+        }
+      });
+    }
+
+    return { get, set, remove };
+  })();
+
+  /**
+   * Fetch JSON with AbortController timeout and automatic retry.
+   */
+  async function fetchJsonWithTimeout(url, options = {}) {
+    const timeoutMs = options.timeoutMs || 10000;
+    const retries = options.retries !== undefined ? options.retries : 1;
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+      try {
+        const resp = await fetch(url, controller ? { signal: controller.signal } : undefined);
+        if (timer) clearTimeout(timer);
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status}`);
+        }
+        return await resp.json();
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        lastErr = err;
+        if (attempt < retries) {
+          await new Promise(r => setTimeout(r, 250 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastErr || new Error('Network request failed');
+  }
+
+  /**
+   * Lazy-load js/pdf.min.js only when user opens Upload PDF or selects a PDF file.
+   */
+  function ensurePdfJsLoaded() {
+    if (typeof pdfjsLib !== 'undefined') return Promise.resolve(true);
+    if (pdfJsLoadPromise) return pdfJsLoadPromise;
+    pdfJsLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'js/pdf.min.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => {
+        pdfJsLoadPromise = null;
+        reject(new Error('Failed to load PDF engine (js/pdf.min.js).'));
+      };
+      document.head.appendChild(script);
+    });
+    return pdfJsLoadPromise;
+  }
+
+  /**
+   * Modal focus tracking helper (focus trap + restoration on close).
+   */
+  function getOpenModals() {
+    const ids = [
+      'guide-modal',
+      'pdf-courses-modal',
+      'modal-filter-conflict',
+      'modal-schedule-txt',
+      'image-calibration-modal',
+      'analytics-modal',
+      'telemetry-admin-modal'
+    ];
+    return ids
+      .map(id => document.getElementById(id))
+      .filter(el => el && el.style && el.style.display && el.style.display !== 'none');
+  }
+
+  function rememberFocusForModal() {
+    if (!lastFocusedBeforeModal && document.activeElement && document.activeElement !== document.body) {
+      lastFocusedBeforeModal = document.activeElement;
+    }
+  }
+
+  function restoreFocusAfterModal() {
+    if (getOpenModals().length === 0 && lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+      try { lastFocusedBeforeModal.focus(); } catch (e) {}
+      lastFocusedBeforeModal = null;
+    }
+  }
 
   // Translations
   const TRANSLATIONS = {
@@ -80,7 +322,7 @@ const App = (() => {
       syncingCloudBtn: 'Syncing...',
       connectedCloudBadge: 'Cloud Catalog',
       offlineCloudBadge: 'Offline / Local Database',
-      cloudSyncedSuccess: 'Schedules catalog updated from public repository! 🌐',
+      cloudSyncedSuccess: 'Schedules catalog updated from public repository.',
       cloudSyncFailed: 'Could not reach public repository. Using local database.',
       selectMajorLabel: 'Faculty',
       chooseFacultyOption: '-- Choose Faculty --',
@@ -92,7 +334,7 @@ const App = (() => {
       selectPeriodLabel: 'Term / Period',
       searchAddSubjectTitle: 'Search & Add Subjects',
       searchAddSubjectTip: 'Search by course code, title, or professor',
-      searchMajorPlaceholder: 'Search subject by name or code (e.g. ECE2102, Applied, برمجة, د. هشام)...',
+      searchMajorPlaceholder: 'Search subject (code or name)',
       searchNoResults: 'No subjects found matching',
       btnAddSubject: '+ Add Subject',
       subjectAddedToast: 'Subject added successfully!',
@@ -121,6 +363,8 @@ const App = (() => {
       dropzoneTitle: 'Drag & drop schedule photo here, or click to browse',
       dropzoneSub: 'Supports PNG and JPG screenshots of schedule tables',
       registeredCoursesTitle: 'Your Selected Semester Courses',
+      registeredCoursesSubtitle: 'Review your added subjects, available class groups, and assigned professors',
+      timetableMatrixSubtitle: '6-period schedule displaying assigned course groups, professors, and break intervals',
       noCoursesTitle: 'No Courses Added Yet',
       noCoursesDesc: 'Search for your subjects above, select your faculty/department, paste portal HTML, or upload a PDF timetable.',
       doctorPrefTitle: 'Rank Preferred Professors & Exclude Unwanted Instructors',
@@ -138,7 +382,7 @@ const App = (() => {
       blockedTimesTitle: 'Block Busy Hours & Training Slots',
       blockedTimesDesc: 'Click any period below to block it. The optimizer guarantees zero classes will be scheduled in blocked slots.',
       blockedPresetsLabel: 'Quick Presets:',
-      presetSatTraining: '⚽ Block Saturday 08:30 - 10:20 (Training)',
+      presetSatTraining: 'Block Saturday 08:30 - 10:20 (Training)',
       presetEvenings: 'Block After 4 PM',
       presetClearBlocked: 'Clear All Blocked Slots',
       clearCacheBtn: 'Reset',
@@ -150,26 +394,26 @@ const App = (() => {
       scheduleTxtHelp: 'Format: Course Code: Group Number/Letter',
       txtCurrentSchedule: 'This Schedule',
       txtAllSchedules: 'All Schedules',
-      copyTxtBtn: '📋 Copy to Clipboard',
-      downloadTxtBtn: '💾 Download .txt File',
-      txtCopiedToast: 'Schedule text copied to clipboard! 📋',
-      txtDownloadedToast: 'Schedule exported to text file! 📄',
+      copyTxtBtn: 'Copy to Clipboard',
+      downloadTxtBtn: 'Download .txt File',
+      txtCopiedToast: 'Schedule text copied to clipboard.',
+      txtDownloadedToast: 'Schedule exported to text file.',
       exportPng: 'Export PNG',
       printSchedule: 'Print Timetable',
       exportIcs: 'Calendar (.ics)',
       exportJson: 'Save Courses (JSON)',
       importJson: 'Import Courses (JSON)',
-      zeroGapsBadge: '⚡ Zero Gaps (No Waiting)',
+      zeroGapsBadge: 'Zero Gaps (No Waiting)',
       clearAllCourses: 'Clear Courses',
-      doctorBadge: '🎓 Doctor',
-      instructorBadge: '🔬 TA / Instructor',
-      doctorsSubheading: '🎓 Doctors & Professors (Lectures)',
-      instructorsSubheading: '🔬 Teaching Assistants (Labs & Sections)',
+      doctorBadge: 'Doctor',
+      instructorBadge: 'TA / Instructor',
+      doctorsSubheading: 'Doctors & Professors (Lectures)',
+      instructorsSubheading: 'Teaching Assistants (Labs & Sections)',
       guideBtn: 'Guide',
       guideModalTitle: 'Quick Guide: How to Use the Optimizer',
       dontShowAgain: "Don't show automatically on startup",
-      guideGotItBtn: "Got it, Let's Start! 🚀",
-      mobileSwipeHint: 'Swipe horizontally to view all periods (8:30 AM - 8:30 PM) 👈👉',
+      guideGotItBtn: 'Got it, Close',
+      mobileSwipeHint: 'Swipe horizontally to view all periods (8:30 AM - 8:30 PM)',
       rankedOptionsTitle: 'Ranked Clash-Free Timetables',
       arrowKeysHint: 'Arrow keys',
       prevScheduleBtn: '◀ Previous',
@@ -209,14 +453,14 @@ const App = (() => {
       statsModalTitle: 'Live Users & Traffic Overview',
       sessionDurationLabel: 'Your current session time:',
       privacyLabel: 'Privacy & Safety:',
-      privacyDesc: '🔒 100% Anonymous & Zero Cookies',
-      howItWorksTitle: '⚡ How is this tracked?',
+      privacyDesc: 'Anonymous & Zero Cookies',
+      howItWorksTitle: 'How is this tracked?',
       howItWorksDesc: 'This counter runs completely serverlessly on GitHub Pages using an atomic presence heartbeat. When anyone opens the website, their browser sends a privacy-safe presence ping every 45s. When they close the tab, the active count updates in real-time.',
       closeBtn: 'Close',
       manualTitle: 'Manual Schedule Builder',
       manualSubtitle: 'Select your favorite doctors to see all their groups, pick groups manually, and build your custom schedule with instant clash detection.',
       manualHideAvoidedLabel: 'Hide Avoided Doctors & Keep Only Mandated Doctors (When Set)',
-      manualHideAvoidedDesc: 'Automatically hides groups taught by avoided professors (🚫) and, if a course has mandated professors (🌟🔒), only shows their groups.',
+      manualHideAvoidedDesc: 'Automatically hides groups taught by avoided professors and, if a course has mandated professors, only shows their groups.',
       clearManualSchedule: 'Reset Schedule',
       viewInTimetable: 'View in Timetable Results',
       manualDocSearchTitle: 'Explore by Doctor / Professor',
@@ -231,59 +475,72 @@ const App = (() => {
       manualSectionComponentTitle: 'Section',
       manualLabComponentTitle: 'Lab',
       manualTaComponentTitle: 'TA (Sections & Labs)',
-      manualAddDoctor: '➕ Add Doctor',
-      manualAddSection: '➕ Add Section',
-      manualAddLab: '➕ Add Lab',
-      manualAddTA: '➕ Add TA',
-      manualDoctorInSchedule: '✓ Doctor In Timetable',
-      manualSectionInSchedule: '✓ Section In Timetable',
-      manualLabInSchedule: '✓ Lab In Timetable',
-      manualTaInSchedule: '✓ TA In Timetable',
-      manualSelectEntireGroup: '➕ Select Entire Group',
-      manualDeselectEntireGroup: '❌ Deselect Entire Group',
+      manualAddDoctor: '+ Add Doctor',
+      manualAddSection: '+ Add Section',
+      manualAddLab: '+ Add Lab',
+      manualAddTA: '+ Add TA',
+      manualDoctorInSchedule: 'Doctor in timetable',
+      manualSectionInSchedule: 'Section in timetable',
+      manualLabInSchedule: 'Lab in timetable',
+      manualTaInSchedule: 'TA in timetable',
+      manualSelectEntireGroup: '+ Select Entire Group',
+      manualDeselectEntireGroup: 'Deselect Entire Group',
       manualTimetableTitle: 'Your Custom Timetable Preview',
       manualTimetableDesc: 'Interactive schedule (8:30 AM - 8:30 PM) showing your custom selections and any time overlaps',
       mixMatchTitle: 'Mix & Match: Custom Doctors & TAs',
       mixMatchDesc: 'Freely choose lecture professors from one group and TAs for sections/labs from another group with instant clash checking.',
-      mixMatchResetBtn: '↺ Reset Selections',
+      mixMatchResetBtn: 'Reset Selections',
       mixMatchApplyManualBtn: 'Apply to Manual Timetable',
-      mixMatchSaveGroupBtn: '💾 Save as Course Custom Group',
+      mixMatchSaveGroupBtn: 'Save as Course Custom Group',
       mixMatchTimetableTitle: 'Live Mixed Schedule Preview',
       mixMatchTimetableDesc: 'Live timetable showing your mixed lecture, section, and lab picks across all courses',
-      mixMatchExpandAll: '📂 Expand All',
-      mixMatchCollapseAll: '📁 Collapse All',
-      mixMatchJumpToTimetable: '📅 Timetable Grid ⬇️',
-      mixMatchJumpToCourses: '⬆️ Back to Course Pickers',
+      mixMatchExpandAll: 'Expand All',
+      mixMatchCollapseAll: 'Collapse All',
+      mixMatchJumpToTimetable: 'Jump to Timetable Grid',
+      mixMatchJumpToCourses: 'Back to Course Pickers',
       mixMatchAllCourses: 'All Courses',
       mixMatchSelectedCount: 'Selected',
       mixMatchNoPicks: 'No picks yet',
-      mixMatchReady: 'Complete ✓',
+      mixMatchReady: 'Complete',
       loadingTitle: 'Generating Optimal Schedules...',
       loadingStep1: 'Analyzing course combinations and lecture groups...',
       loadingStep2: 'Filtering blocked times and free days...',
       loadingStep3: 'Applying doctor preferences and calculating gaps...',
       loadingStep4: 'Ranking clash-free schedules...',
-      loadingFooterTip: '⚡ Please wait a moment while the optimizer computes the best clash-free schedules for you!',
+      loadingFooterTip: 'Computing clash-free schedules ranked by your constraints.',
       ramadanTimeBtn: 'Ramadan Time',
       ramadanTimeOnToast: 'Ramadan Time enabled (Starts 9:00 AM, 1-hour lectures)',
-      ramadanTimeOffToast: 'Standard Time restored (Starts 8:30 AM, 2-hour periods)'
+      ramadanTimeOffToast: 'Standard Time restored (Starts 8:30 AM, 2-hour periods)',
+      daySat: 'Saturday',
+      daySun: 'Sunday',
+      dayMon: 'Monday',
+      dayTue: 'Tuesday',
+      dayWed: 'Wednesday',
+      dayThu: 'Thursday',
+      activeBlockedTitle: 'Active Prohibited Slots',
+      exportCsv: 'Export CSV',
+      shareScheduleBtn: 'Share',
+      shareLinkCopied: 'Shareable schedule link copied to clipboard!',
+      shareLinkRestored: 'Shared schedule loaded successfully!',
+      shareLinkFailed: 'Could not restore shared schedule link.',
+      undoBtn: 'Undo'
     },
     ar: {
       appTitle: 'محول ومحسن الجداول الجامعية',
       appSubtitle: 'تحويل كود HTML وصور الجدول إلى أفضل جدول دراسي بدون تعارض وبأقل فترات فراغ',
-      tabCourses: '١. المقررات والسكاشن',
-      tabPreferences: '٢. اختيار الدكاترة والأهداف',
-      tabTimetable: '٣. الجدول النهائي',
-      tabManual: '٤. الوضع اليدوي',
+      tabCourses: '1. المقررات والسكاشن',
+      tabPreferences: '2. اختيار الدكاترة والأهداف',
+      tabTimetable: '3. الجدول النهائي',
+      tabManual: '4. الوضع اليدوي',
       loadSampleBtn: 'تحميل المقررات التجريبية',
       findSchedulesBtn: 'توليد أفضل الجداول',
-      majorJsonTab: '🏛️ جدول الكلية والقسم (JSON)',
+      majorJsonTab: 'جدول الكلية والقسم (JSON)',
       uploadMajorJsonBtn: 'رفع ملف جدول الكلية (.json)',
-      syncCloudBtn: 'تحديث من السحابة 🔄',
+      syncCloudBtn: 'تحديث من السحابة',
       syncingCloudBtn: 'جاري التحديث...',
       connectedCloudBadge: 'متصل بقاعدة البيانات العامة',
       offlineCloudBadge: 'قاعدة بيانات محلية (بدون إنترنت)',
-      cloudSyncedSuccess: 'تم تحديث دليل الجداول بنجاح من المستودع العام! 🌐',
+      cloudSyncedSuccess: 'تم تحديث دليل الجداول بنجاح من المستودع العام.',
       cloudSyncFailed: 'تعذر الاتصال بالمستودع العام. يتم استخدام قاعدة البيانات المحلية.',
       selectMajorLabel: 'الكلية / الدفعة:',
       chooseFacultyOption: 'اختر الكلية',
@@ -293,16 +550,16 @@ const App = (() => {
       selectFacultyFirstToast: 'يرجى اختيار الكلية أولاً',
       selectDeptLabel: 'القسم:',
       selectPeriodLabel: 'الفترة / الترم الدراسي:',
-      searchAddSubjectTitle: 'بحث وإضافة مادة مباشرة (Quick Search & Add Subject)',
+      searchAddSubjectTitle: 'بحث وإضافة مادة مباشرة',
       searchAddSubjectTip: 'ابحث في جميع الكليات والأقسام بكود المادة أو اسمها أو اسم الدكتور',
       searchMajorPlaceholder: 'ابحث عن مادة بكودها أو اسمها (مثال: ECE2102، Applied، برمجة، د. هشام)...',
       searchNoResults: 'لم يتم العثور على أي مادة تطابق',
       btnAddSubject: '+ إضافة المادة',
       subjectAddedToast: 'تمت إضافة المادة بنجاح!',
       submitSubjectsBtn: 'إدراج المواد في الموقع (Submit Subjects into Website)',
-      loadSubjectsBtn: 'تحميل المقررات إلى المنسق ⚡',
+      loadSubjectsBtn: 'تحميل المقررات إلى المنسق',
       pasteHtmlTab: 'نسخ ولصق كود HTML',
-      uploadPdfTab: '📄 رفع جدول PDF',
+      uploadPdfTab: 'رفع جدول PDF',
       uploadPhotoTab: 'رفع صورة / سكرين شوت للجدول',
       importCardTitle: 'اختر الكلية ومقررات الفصل الدراسي',
       importCardSubtitle: 'الصق كود HTML من موقع الكلية، أو ارفع ملف PDF للجدول، أو ارفع صورة الجدول',
@@ -324,12 +581,14 @@ const App = (() => {
       dropzoneTitle: 'اسحب صورة الجدول هنا أو اضغط للاختيار',
       dropzoneSub: 'يدعم صور وسكرين شوت الجداول الدراسية (PNG, JPG)',
       registeredCoursesTitle: 'المقررات المختارة لهذا الفصل',
+      registeredCoursesSubtitle: 'راجع المواد المضافة والمجموعات المتاحة وأعضاء هيئة التدريس',
+      timetableMatrixSubtitle: 'جدول من 6 فترات يعرض المجموعات المختارة والدكاترة وفترات الفراغ',
       noCoursesTitle: 'لم يتم إضافة مقررات حتى الآن',
       noCoursesDesc: 'ابحث عن موادك بالاسم أو الكود أعلاه، أو اختر الكلية والقسم، أو الصق كود HTML أو ارفع ملف PDF للجدول.',
       doctorPrefTitle: 'تفضيلات الدكاترة والمعيدين',
-      doctorPrefDesc: 'اختر دكاترتك المفضلين، اضغط 3 مرات سريعاً على "مفضل" لتثبيت دكتور كإجباري (🌟🔒)، أو اضغط "تجنب" لاستبعاده نهائياً من كافة الجداول (🚫).',
+      doctorPrefDesc: 'اختر دكاترتك المفضلين، اضغط 3 مرات سريعاً على "مفضل" لتثبيت دكتور كإجباري، أو اضغط "تجنب" لاستبعاده نهائياً من كافة الجداول.',
       strictDoctorModeTitle: 'فحص شامل وصارم لكافة التباديل',
-      strictDoctorModeDesc: 'فحص شامل لكافة التباديل بنسبة 100%. يضمن عدم إدراج أي دكتور مستبعد نهائياً (🚫) واستيفاء الدكاترة المطلوبين (⭐/🌟). وفي حال الاستحالة يتم فحص كامل الاحتمالات للتأكد رياضياً.',
+      strictDoctorModeDesc: 'فحص شامل لكافة التباديل بنسبة 100%. يضمن عدم إدراج أي دكتور مستبعد نهائياً واستيفاء الدكاترة المطلوبين. وفي حال الاستحالة يتم فحص كامل الاحتمالات للتأكد رياضياً.',
       strictDoctorToggleLabel: 'مفعل (صارم)',
       goalsTitle: 'أولويات وأهداف الجدول',
       gapWeightLabel: 'تقليل فترات الفراغ بين المحاضرات (Gaps)',
@@ -341,8 +600,8 @@ const App = (() => {
       blockedTimesTitle: 'الأوقات المحظورة (مواعيد التمرين والانشغالات)',
       blockedTimesDesc: 'احظر أوقات محددة (مثل تدريب السبت الساعة 8 صباحاً). يضمن المحسن عدم وضع أي حصة في هذه الفترات نهائياً!',
       blockedPresetsLabel: 'إعدادات سريعة جاهزة:',
-      presetSatTraining: '⚽ حظر تدريب السبت 08:30 - 10:20',
-      presetEvenings: '🌙 حظر الفترات المسائية بعد 4 عصراً',
+      presetSatTraining: 'حظر تدريب السبت 08:30 - 10:20',
+      presetEvenings: 'حظر الفترات المسائية بعد 4 عصراً',
       presetClearBlocked: 'مسح جميع الأوقات المحظورة',
       clearCacheBtn: 'تفريغ الذاكرة وإعادة الضبط',
       freshStartBtn: 'بداية جديدة (إعادة ضبط شاملة)',
@@ -353,27 +612,27 @@ const App = (() => {
       scheduleTxtHelp: 'التنسيق: كود المادة: رقم أو حرف المجموعة',
       txtCurrentSchedule: 'هذا الجدول',
       txtAllSchedules: 'جميع الجداول',
-      copyTxtBtn: '📋 نسخ للحافظة',
-      downloadTxtBtn: '💾 تحميل كملف نصي (.txt)',
-      txtCopiedToast: 'تم نسخ نص الجدول للحافظة بنجاح! 📋',
-      txtDownloadedToast: 'تم تصدير الجدول كملف نصي بنجاح! 📄',
+      copyTxtBtn: 'نسخ للحافظة',
+      downloadTxtBtn: 'تحميل كملف نصي (.txt)',
+      txtCopiedToast: 'تم نسخ نص الجدول للحافظة بنجاح.',
+      txtDownloadedToast: 'تم تصدير الجدول كملف نصي بنجاح.',
       exportPng: 'تصدير صورة عالية الجودة (PNG)',
       printSchedule: 'طباعة الجدول',
       exportIcs: 'تصدير لتقويم جوجل (Google Calendar)',
       exportJson: 'حفظ المقررات (JSON)',
       importJson: 'استيراد المقررات (JSON)',
-      zeroGapsBadge: '⚡ بدون أي فترات فراغ (Zero Gaps)',
+      zeroGapsBadge: 'بدون أي فترات فراغ (Zero Gaps)',
       clearAllCourses: 'مسح جميع المقررات',
-      doctorBadge: '🎓 دكتور / أستاذ',
-      instructorBadge: '🔬 معيد / مساعد تدريس',
-      doctorsSubheading: '🎓 الدكاترة والأساتذة (المحاضرات)',
-      instructorsSubheading: '🔬 المعيدون ومساعدو التدريس (المعامل والتمارين)',
-      guideBtn: 'دليل الاستخدام ❓',
+      doctorBadge: 'دكتور / أستاذ',
+      instructorBadge: 'معيد / مساعد تدريس',
+      doctorsSubheading: 'الدكاترة والأساتذة (المحاضرات)',
+      instructorsSubheading: 'المعيدون ومساعدو التدريس (المعامل والتمارين)',
+      guideBtn: 'دليل الاستخدام',
       guideModalTitle: 'دليل الاستخدام السريع: كيف تستخدم الموقع؟',
       dontShowAgain: 'عدم الإظهار تلقائياً عند فتح الموقع',
-      guideGotItBtn: 'فهمت، لنبدأ الآن! 🚀',
-      mobileSwipeHint: 'اسحب أفقياً لتصفح جميع الفترات (8:30 ص - 8:30 م) 👉👈',
-      rankedOptionsTitle: '🎯 الخيارات الأفضل مرتبة (بدون تعارض):',
+      guideGotItBtn: 'فهمت، إغلاق',
+      mobileSwipeHint: 'اسحب أفقياً لتصفح جميع الفترات (8:30 ص - 8:30 م)',
+      rankedOptionsTitle: 'الخيارات الأفضل مرتبة (بدون تعارض)',
       arrowKeysHint: 'استخدم أسهم الكيبورد',
       prevScheduleBtn: '◀ السابق',
       nextScheduleBtn: 'التالي ▶',
@@ -401,7 +660,7 @@ const App = (() => {
       filterMismatchBannerTitle: 'تعارض مع الفلاتر الإلزامية: يتم عرض جدول واحد بدون تصفية لمعرفة سبب الاستبعاد',
       filterConflictModalTitle: 'لا يوجد جدول يطابق الفلاتر المحددة!',
       filterConflictModalDesc: 'لا يوجد أي جدول يحقق فلاترك الإلزامية الصارمة. قمنا بعرض جدول واحد بدون تصفية في النتائج لتتمكن من معرفة الشرط المتجاوز وتعديل الفلتر.',
-      resetFiltersBtn: '↺ إعادة ضبط الفلاتر',
+      resetFiltersBtn: 'إعادة ضبط الفلاتر',
       viewUnfilteredBtn: 'معاينة الجدول غير المصفى',
       onlineNow: 'متصل الآن',
       visitsShort: 'زيارة',
@@ -412,14 +671,14 @@ const App = (() => {
       statsModalTitle: 'المتواجدون حالياً وإحصائيات الزيارات',
       sessionDurationLabel: 'مدة جلستك الحالية:',
       privacyLabel: 'الخصوصية والأمان:',
-      privacyDesc: '🔒 مجهول 100% وبدون أي ملفات تعريف ارتباط (Cookies)',
-      howItWorksTitle: '⚡ كيف يتم حساب هذا العداد؟',
+      privacyDesc: 'مجهول وبدون ملفات تعريف ارتباط (Cookies)',
+      howItWorksTitle: 'كيف يتم حساب هذا العداد؟',
       howItWorksDesc: 'يعمل هذا العداد بدون خادم تماماً (Serverless) على GitHub Pages عبر نبضات تواجد لحظية. بمجرد فتح الموقع، يرسل المتصفح إشارة نشاط كل 45 ثانية بأمان وخصوصية تامة، وتتحدث الأرقام لحظياً لجميع الطلاب.',
       closeBtn: 'إغلاق',
       manualTitle: 'صانع الجدول اليدوي',
       manualSubtitle: 'اختر دكتورك المفضل لرؤية كافة مجموعاته ومواعيد محاضراته، واختر المجموعات بنفسك لتكوين جدولك مع فحص فوري لأي تعارض.',
       manualHideAvoidedLabel: 'إخفاء الدكاترة المستبعدين وعرض الدكاترة الإجباريين فقط للمادة',
-      manualHideAvoidedDesc: 'يقوم تلقائياً بإخفاء مجموعات الدكاترة المستبعدين (🚫)، وفي حال وجود دكتور إجباري (🌟🔒) يتم حصر العرض على مجموعاته فقط.',
+      manualHideAvoidedDesc: 'يقوم تلقائياً بإخفاء مجموعات الدكاترة المستبعدين، وفي حال وجود دكتور إجباري يتم حصر العرض على مجموعاته فقط.',
       clearManualSchedule: 'إعادة ضبط الجدول',
       viewInTimetable: 'عرض في شاشة الجداول',
       manualDocSearchTitle: 'استكشاف المجموعات حسب الدكتور',
@@ -434,42 +693,55 @@ const App = (() => {
       manualSectionComponentTitle: 'السكشن (التمارين)',
       manualLabComponentTitle: 'المعمل',
       manualTaComponentTitle: 'المعيد (السكاشن والمعامل)',
-      manualAddDoctor: '➕ إضافة الدكتور',
-      manualAddSection: '➕ إضافة السكشن',
-      manualAddLab: '➕ إضافة المعمل',
-      manualAddTA: '➕ إضافة المعيد',
-      manualDoctorInSchedule: '✓ مضاف للجدول',
-      manualSectionInSchedule: '✓ مضاف للجدول',
-      manualLabInSchedule: '✓ مضاف للجدول',
-      manualTaInSchedule: '✓ مضاف للجدول',
-      manualSelectEntireGroup: '➕ اختيار المجموعة بالكامل',
-      manualDeselectEntireGroup: '❌ إلغاء المجموعة بالكامل',
+      manualAddDoctor: '+ إضافة الدكتور',
+      manualAddSection: '+ إضافة السكشن',
+      manualAddLab: '+ إضافة المعمل',
+      manualAddTA: '+ إضافة المعيد',
+      manualDoctorInSchedule: 'مضاف للجدول',
+      manualSectionInSchedule: 'مضاف للجدول',
+      manualLabInSchedule: 'مضاف للجدول',
+      manualTaInSchedule: 'مضاف للجدول',
+      manualSelectEntireGroup: '+ اختيار المجموعة بالكامل',
+      manualDeselectEntireGroup: 'إلغاء المجموعة بالكامل',
       manualTimetableTitle: 'معاينة جدولك اليدوي المخصص',
       manualTimetableDesc: 'جدول تفاعلي (8:30 ص - 8:30 م) يعرض اختياراتك اليدوية وأي تعارضات بالألوان الفورية',
       mixMatchTitle: 'دمج المجموعات: اختيار دكتور ومعيد من مجموعات مختلفة',
       mixMatchDesc: 'حرية كاملة لاختيار دكتور المحاضرة من مجموعة، والمعيد للسكشن أو المعمل من مجموعة أخرى مع فحص فوري للتعارض.',
-      mixMatchResetBtn: '↺ إعادة ضبط الاختيارات',
+      mixMatchResetBtn: 'إعادة ضبط الاختيارات',
       mixMatchApplyManualBtn: 'تطبيق في الجدول اليدوي',
-      mixMatchSaveGroupBtn: '💾 حفظ كمجموعة مخصصة للمقرر',
+      mixMatchSaveGroupBtn: 'حفظ كمجموعة مخصصة للمقرر',
       mixMatchTimetableTitle: 'معاينة حية للجدول المدمج',
       mixMatchTimetableDesc: 'عرض مباشر يوضح اختياراتك المدمجة من محاضرات وسكاشن ومعامل لجميع المواد',
-      mixMatchExpandAll: '📂 توسيع الكل',
-      mixMatchCollapseAll: '📁 طي الكل',
-      mixMatchJumpToTimetable: '📅 معاينة الجدول ⬇️',
-      mixMatchJumpToCourses: '⬆️ العودة لاختيار المواد',
+      mixMatchExpandAll: 'توسيع الكل',
+      mixMatchCollapseAll: 'طي الكل',
+      mixMatchJumpToTimetable: 'معاينة الجدول',
+      mixMatchJumpToCourses: 'العودة لاختيار المواد',
       mixMatchAllCourses: 'جميع المواد',
       mixMatchSelectedCount: 'محدد',
       mixMatchNoPicks: 'لم يتم الاختيار',
-      mixMatchReady: 'مكتمل ✓',
+      mixMatchReady: 'مكتمل',
       loadingTitle: 'جاري حساب أفضل الجداول الدراسية...',
       loadingStep1: 'فحص وتجميع مجموعات المواد والمحاضرات...',
       loadingStep2: 'استبعاد أوقات التدريب المحظورة وأيام الفراغ...',
       loadingStep3: 'تطبيق تفضيلات الدكاترة وحساب فترات الفراغ...',
       loadingStep4: 'ترتيب أفضل الجداول الخالية من التعارض...',
-      loadingFooterTip: '⚡ انتظر لحظات بينما يقوم المحسن باكتشاف أفضل توافقات الجداول بدون تعارض!',
+      loadingFooterTip: 'جاري حساب أفضل الجداول الخالية من التعارض وفق تفضيلاتك.',
       ramadanTimeBtn: 'توقيت رمضان',
       ramadanTimeOnToast: 'تم تفعيل توقيت رمضان (تبدأ المحاضرات 9:00 ص ولمدة ساعة واحدة)',
-      ramadanTimeOffToast: 'تمت استعادة التوقيت العادي (تبدأ المحاضرات 8:30 ص ولمدة ساعتين)'
+      ramadanTimeOffToast: 'تمت استعادة التوقيت العادي (تبدأ المحاضرات 8:30 ص ولمدة ساعتين)',
+      daySat: 'السبت',
+      daySun: 'الأحد',
+      dayMon: 'الاثنين',
+      dayTue: 'الثلاثاء',
+      dayWed: 'الأربعاء',
+      dayThu: 'الخميس',
+      activeBlockedTitle: 'الأوقات المحظورة النشطة',
+      exportCsv: 'تصدير CSV',
+      shareScheduleBtn: 'مشاركة',
+      shareLinkCopied: 'تم نسخ رابط مشاركة الجدول بنجاح!',
+      shareLinkRestored: 'تم تحميل الجدول المشترك بنجاح!',
+      shareLinkFailed: 'تعذر استعادة رابط الجدول المشترك.',
+      undoBtn: 'تراجع'
     }
   };
 
@@ -493,7 +765,20 @@ const App = (() => {
     renderDoctorPreferences();
     renderBlockedPainter();
     renderBlockedList();
+    syncFreeDayChipsUI();
     initMajorExplorer();
+    restoreSharedScheduleFromHash();
+  }
+
+  function syncFreeDayChipsUI() {
+    const freeSet = new Set((state.preferences && Array.isArray(state.preferences.freeDays)) ? state.preferences.freeDays : []);
+    document.querySelectorAll('.day-chip').forEach(chip => {
+      const day = chip.getAttribute('data-day');
+      const isSelected = freeSet.has(day);
+      chip.classList.toggle('selected', isSelected);
+      chip.classList.toggle('active', isSelected);
+      chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    });
   }
 
   /**
@@ -631,19 +916,19 @@ const App = (() => {
       const storedFilters = localStorage.getItem('sched_timetable_filters');
       if (storedFilters) {
         try {
-          state.timetableFilters = Object.assign(state.timetableFilters, JSON.parse(storedFilters));
+          state.timetableFilters = Object.assign(state.timetableFilters, stripUnsafeKeys(JSON.parse(storedFilters)));
         } catch (e) {}
       }
 
       const storedMixMatch = localStorage.getItem('sched_mixmatch_selections');
       if (storedMixMatch) {
         try {
-          state.mixMatchSelections = JSON.parse(storedMixMatch);
+          state.mixMatchSelections = stripUnsafeKeys(JSON.parse(storedMixMatch));
         } catch (e) {}
       }
 
       const storedPrefs = localStorage.getItem('sched_prefs');
-      if (storedPrefs) state.preferences = Object.assign(state.preferences, JSON.parse(storedPrefs));
+      if (storedPrefs) state.preferences = Object.assign(state.preferences, stripUnsafeKeys(JSON.parse(storedPrefs)));
       if (state.preferences && Array.isArray(state.preferences.freeDays)) {
         if (state.preferences.freeDays.length >= 5) {
           state.preferences.freeDays = [];
@@ -695,7 +980,12 @@ const App = (() => {
     document.documentElement.setAttribute('data-theme', state.currentTheme);
     const themeBtn = document.getElementById('btn-theme-toggle');
     if (themeBtn) {
-      themeBtn.innerHTML = state.currentTheme === 'dark' ? '☀️' : '🌙';
+      const isDark = state.currentTheme === 'dark';
+      themeBtn.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+      themeBtn.setAttribute('title', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+      themeBtn.innerHTML = isDark
+        ? '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.05" y2="7.05"></line><line x1="16.95" y1="16.95" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.05" y2="16.95"></line><line x1="16.95" y1="7.05" x2="19.07" y2="4.93"></line></svg>'
+        : '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
     }
   }
 
@@ -740,8 +1030,8 @@ const App = (() => {
     const titleEl = document.getElementById('timetable-matrix-title');
     if (titleEl) {
       titleEl.textContent = isAr
-        ? (isRamadan ? 'الجدول الأسبوعي — توقيت رمضان (9:00 ص – 3:00 م • المحاضرة ساعة)' : 'الجدول الأسبوعي (8:30 ص – 8:30 م)')
-        : (isRamadan ? 'Weekly Timetable Matrix — Ramadan Time (9:00 AM – 3:00 PM • 1h Lectures)' : 'Weekly Timetable Matrix (8:30 AM – 8:30 PM)');
+        ? (isRamadan ? 'الجدول الأسبوعي: توقيت رمضان (9:00 ص - 3:00 م • المحاضرة ساعة)' : 'الجدول الأسبوعي (8:30 ص - 8:30 م)')
+        : (isRamadan ? 'Weekly Timetable Matrix: Ramadan Time (9:00 AM - 3:00 PM • 1h Lectures)' : 'Weekly Timetable Matrix (8:30 AM - 8:30 PM)');
     }
 
     document.querySelectorAll('[data-i18n="presetEvenings"]').forEach(el => {
@@ -754,6 +1044,12 @@ const App = (() => {
       el.textContent = isAr
         ? (isRamadan ? 'جدول تفاعلي (9:00 ص - 3:00 م • توقيت رمضان) يعرض اختياراتك اليدوية وأي تعارضات بالألوان الفورية' : TRANSLATIONS.ar.manualTimetableDesc)
         : (isRamadan ? 'Interactive schedule (9:00 AM - 3:00 PM • Ramadan Time) showing your custom selections and any time overlaps' : TRANSLATIONS.en.manualTimetableDesc);
+    });
+
+    document.querySelectorAll('[data-i18n="mobileSwipeHint"]').forEach(el => {
+      el.textContent = isAr
+        ? (isRamadan ? 'اسحب أفقياً لتصفح جميع الفترات (9:00 ص - 3:00 م • توقيت رمضان)' : TRANSLATIONS.ar.mobileSwipeHint)
+        : (isRamadan ? 'Swipe horizontally to view all periods (9:00 AM - 3:00 PM • Ramadan Time)' : TRANSLATIONS.en.mobileSwipeHint);
     });
   }
 
@@ -816,6 +1112,7 @@ const App = (() => {
     }
 
     populateMajorCollegeSelector();
+    updateRepoStatusPill(document.getElementById('repo-cloud-pill')?.classList.contains('is-online') !== false);
     updateMajorSelectionUIState(Boolean(state.selectedMajorId && state.majorData));
     if (state.majorData) {
       populateMajorDepartmentSelector();
@@ -825,6 +1122,9 @@ const App = (() => {
     updateRamadanTimeUI();
     renderBlockedPainter();
     renderBlockedList();
+    if (state.currentTab === 'manual') {
+      renderManualMode();
+    }
   }
 
   function updateStrictDoctorToggleLabel() {
@@ -845,6 +1145,31 @@ const App = (() => {
    * Setup UI Event Listeners
    */
   function setupEventListeners() {
+    if (appListenersInitialized) return;
+    appListenersInitialized = true;
+
+    // Delegated handler for timetable deselect buttons (replaces inline onclick with XSS-safe data attributes)
+    document.addEventListener('click', e => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-deselect-course][data-deselect-group]') : null;
+      if (btn) {
+        deselectManualGroupFromTimetable(
+          btn.getAttribute('data-deselect-course'),
+          btn.getAttribute('data-deselect-group'),
+          e
+        );
+        return;
+      }
+      const prefBtn = e.target && e.target.closest ? e.target.closest('[data-pref-course][data-pref-doctor][data-pref-rating]') : null;
+      if (prefBtn) {
+        handleDoctorPrefClick(
+          e,
+          prefBtn.getAttribute('data-pref-course'),
+          prefBtn.getAttribute('data-pref-doctor'),
+          prefBtn.getAttribute('data-pref-rating')
+        );
+      }
+    });
+
     // Top bar actions
     document.getElementById('btn-show-guide')?.addEventListener('click', openGuideModal);
     document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleTheme);
@@ -861,16 +1186,23 @@ const App = (() => {
       });
     });
 
-    // Subtab buttons (HTML vs Image vs Manual)
-    document.querySelectorAll('.subtab-btn').forEach(btn => {
-      btn.addEventListener('click', e => {
-        document.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
+    // Subtab buttons scoped strictly to Tab 1 (#tab-courses) so modal toggle buttons never blank out Tab 1
+    document.querySelectorAll('#tab-courses .subtab-btn[data-subtab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#tab-courses .subtab-btn[data-subtab]').forEach(b => {
+          b.classList.remove('active');
+          b.setAttribute('aria-selected', 'false');
+        });
         btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
 
         const subtab = btn.getAttribute('data-subtab');
-        document.querySelectorAll('.subtab-panel').forEach(p => p.style.display = 'none');
+        document.querySelectorAll('#tab-courses .subtab-panel').forEach(p => { p.style.display = 'none'; });
         const target = document.getElementById(`panel-${subtab}`);
         if (target) target.style.display = 'block';
+        if (subtab === 'pdf') {
+          ensurePdfJsLoaded().catch(() => {});
+        }
       });
     });
 
@@ -894,6 +1226,12 @@ const App = (() => {
     const imageInput = document.getElementById('input-schedule-image');
 
     dropzone?.addEventListener('click', () => imageInput?.click());
+    dropzone?.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        imageInput?.click();
+      }
+    });
     dropzone?.addEventListener('dragover', e => {
       e.preventDefault();
       dropzone.classList.add('dragover');
@@ -918,6 +1256,12 @@ const App = (() => {
     const pdfInput = document.getElementById('input-schedule-pdf');
 
     pdfDropzone?.addEventListener('click', () => pdfInput?.click());
+    pdfDropzone?.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        pdfInput?.click();
+      }
+    });
     pdfDropzone?.addEventListener('dragover', e => {
       e.preventDefault();
       pdfDropzone.classList.add('dragover');
@@ -961,7 +1305,9 @@ const App = (() => {
     document.querySelectorAll('.day-chip').forEach(chip => {
       chip.addEventListener('click', () => {
         const day = chip.getAttribute('data-day');
-        chip.classList.toggle('selected');
+        const isSelected = chip.classList.toggle('selected');
+        chip.classList.toggle('active', isSelected);
+        chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
         const idx = state.preferences.freeDays.indexOf(day);
         if (idx > -1) {
           state.preferences.freeDays.splice(idx, 1);
@@ -1011,11 +1357,25 @@ const App = (() => {
       handleExportTxt('opt');
     });
 
+    document.getElementById('btn-export-csv')?.addEventListener('click', () => {
+      const activeList = getActiveSolutions();
+      const sol = activeList[state.activeSolutionIndex];
+      if (sol) {
+        ScheduleExporter.downloadCsvFile(sol, null, state.courses, state.currentLang);
+      } else {
+        showToast(state.currentLang === 'ar' ? 'لا يوجد جدول محدد للتصدير' : 'No schedule selected to export', 'error');
+      }
+    });
+
+    document.getElementById('btn-share-schedule')?.addEventListener('click', () => {
+      shareCurrentSchedule('opt');
+    });
+
     document.getElementById('btn-export-png')?.addEventListener('click', () => {
       const activeList = getActiveSolutions();
       const sol = activeList[state.activeSolutionIndex];
       if (sol) ScheduleExporter.exportToPng(sol);
-      else showToast('No schedule selected to export', 'error');
+      else showToast(state.currentLang === 'ar' ? 'لا يوجد جدول محدد للتصدير' : 'No schedule selected to export', 'error');
     });
 
     document.getElementById('btn-print')?.addEventListener('click', () => {
@@ -1026,7 +1386,7 @@ const App = (() => {
       const activeList = getActiveSolutions();
       const sol = activeList[state.activeSolutionIndex];
       if (sol) ScheduleExporter.downloadIcsFile(sol);
-      else showToast('No schedule selected to export', 'error');
+      else showToast(state.currentLang === 'ar' ? 'لا يوجد جدول محدد للتصدير' : 'No schedule selected to export', 'error');
     });
 
     document.getElementById('btn-export-json')?.addEventListener('click', () => {
@@ -1044,39 +1404,104 @@ const App = (() => {
       reader.onload = evt => {
         try {
           const parsed = JSON.parse(evt.target.result);
-          if (Array.isArray(parsed)) {
-            state.courses = parsed;
+          const validated = validateImportedCourses(parsed);
+          if (validated && validated.length > 0) {
+            state.courses = validated;
+            state.manualSchedule = {};
+            state.solutions = [];
+            state.filteredSolutions = [];
             saveStateToStorage();
             renderCoursesList();
             renderDoctorPreferences();
-            showToast(`Imported ${parsed.length} courses!`, 'success');
+            if (state.currentTab === 'manual') renderManualMode();
+            showToast(state.currentLang === 'ar' ? `تم استيراد ${validated.length} مادة!` : `Imported ${validated.length} courses!`, 'success');
+          } else {
+            showToast(state.currentLang === 'ar' ? 'ملف JSON لا يحتوي على مواد صالحة.' : 'JSON file contains no valid courses.', 'error');
           }
         } catch (err) {
-          showToast('Invalid JSON file.', 'error');
+          showToast(state.currentLang === 'ar' ? 'ملف JSON غير صالح.' : 'Invalid JSON file.', 'error');
         }
       };
       reader.readAsText(file);
     });
 
     document.getElementById('btn-clear-courses')?.addEventListener('click', () => {
-      if (confirm('Are you sure you want to clear all added courses?')) {
-        state.courses = [];
-        state.solutions = [];
-        state.filteredSolutions = [];
-        saveStateToStorage();
-        renderCoursesList();
-        renderDoctorPreferences();
-        renderCurrentSolution();
-        showToast('Courses cleared.', 'info');
-      }
+      const isAr = state.currentLang === 'ar';
+      if (state.courses.length === 0) return;
+      const snapshot = {
+        courses: JSON.parse(JSON.stringify(state.courses)),
+        doctorPreferences: JSON.parse(JSON.stringify(state.doctorPreferences || {})),
+        manualSchedule: JSON.parse(JSON.stringify(state.manualSchedule || {})),
+        solutions: state.solutions.slice(),
+        filteredSolutions: state.filteredSolutions.slice()
+      };
+      state.courses = [];
+      state.doctorPreferences = {};
+      state.manualSchedule = {};
+      state.solutions = [];
+      state.filteredSolutions = [];
+      saveStateToStorage();
+      renderCoursesList();
+      renderDoctorPreferences();
+      renderCurrentSolution();
+      if (state.currentTab === 'manual') renderManualMode();
+      showToast(isAr ? 'تم مسح جميع المواد.' : 'Courses cleared.', 'info', {
+        actionLabel: isAr ? TRANSLATIONS.ar.undoBtn : TRANSLATIONS.en.undoBtn,
+        onAction: () => {
+          state.courses = snapshot.courses;
+          state.doctorPreferences = snapshot.doctorPreferences;
+          state.manualSchedule = snapshot.manualSchedule;
+          state.solutions = snapshot.solutions;
+          state.filteredSolutions = snapshot.filteredSolutions;
+          saveStateToStorage();
+          renderCoursesList();
+          renderDoctorPreferences();
+          renderCurrentSolution();
+          if (state.currentTab === 'manual') renderManualMode();
+        }
+      });
     });
 
-    // Close guide modal when clicking backdrop or pressing Escape
+    // Close guide modal when clicking backdrop or pressing Escape; trap Tab focus inside open modals
     document.getElementById('guide-modal')?.addEventListener('click', e => {
       if (e.target.id === 'guide-modal') closeGuideModal();
     });
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') closeGuideModal();
+      if (e.key === 'Tab') {
+        const openModals = getOpenModals();
+        if (openModals.length > 0) {
+          const topModal = openModals[openModals.length - 1];
+          const focusables = Array.from(topModal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+            .filter(el => el.offsetParent !== null);
+          if (focusables.length > 0) {
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          }
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        closeGuideModal();
+        closePdfCoursesModal();
+        closeFilterConflictModal();
+        closeScheduleTxtModal();
+        const calModal = document.getElementById('image-calibration-modal');
+        if (calModal) calModal.style.display = 'none';
+        if (window.SiteAnalytics && typeof window.SiteAnalytics.closeStatsModal === 'function') {
+          window.SiteAnalytics.closeStatsModal();
+        }
+        if (window.SiteTelemetry && typeof window.SiteTelemetry.closeAdminModal === 'function') {
+          window.SiteTelemetry.closeAdminModal();
+        }
+        restoreFocusAfterModal();
+      }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         handleTimetableArrowNavigation(e);
       }
@@ -1090,7 +1515,7 @@ const App = (() => {
     });
 
     document.getElementById('manual-doctor-search-input')?.addEventListener('input', e => {
-      state.manualSearchQuery = e.target.value.trim().toLowerCase();
+      state.manualSearchQuery = normalizeSearchText(e.target.value);
       renderManualDoctorGroups();
       renderManualCoursesPicker();
     });
@@ -1099,8 +1524,10 @@ const App = (() => {
     document.getElementById('btn-apply-manual-to-opt')?.addEventListener('click', applyManualToTimetableTab);
 
     document.getElementById('btn-manual-export-txt')?.addEventListener('click', () => exportManualTimetable('txt'));
+    document.getElementById('btn-manual-export-csv')?.addEventListener('click', () => exportManualTimetable('csv'));
     document.getElementById('btn-manual-export-png')?.addEventListener('click', () => exportManualTimetable('png'));
     document.getElementById('btn-manual-export-ics')?.addEventListener('click', () => exportManualTimetable('ics'));
+    document.getElementById('btn-manual-share-schedule')?.addEventListener('click', () => shareCurrentSchedule('manual'));
     document.getElementById('btn-manual-print')?.addEventListener('click', () => exportManualTimetable('print'));
 
     // Initialize Timetable Filter UI values
@@ -1313,6 +1740,8 @@ const App = (() => {
       if (progressContainer) progressContainer.style.display = 'block';
       if (progressBar) progressBar.style.width = '5%';
       if (progressPct) progressPct.textContent = '5%';
+      if (progressText) progressText.textContent = isAr ? 'جاري تحميل محرك PDF...' : 'Loading PDF engine...';
+      await ensurePdfJsLoaded();
       if (progressText) progressText.textContent = isAr ? 'جاري قراءة ملف PDF...' : 'Reading PDF file...';
 
       const result = await PdfScheduleParser.parsePdfFile(file, (curr, total) => {
@@ -1393,13 +1822,13 @@ const App = (() => {
         card.innerHTML = `
           <div class="pdf-course-card-left">
             <input type="checkbox" class="pdf-course-checkbox" id="chk-pdf-course-${idx}" checked />
-            <div class="pdf-course-color-bar" style="background: ${course.color};"></div>
+            <div class="pdf-course-color-bar" style="background: ${sanitizeColor(course.color)};"></div>
             <div>
-              <div class="pdf-course-title">${course.name}</div>
+              <div class="pdf-course-title">${escapeHtml(course.name)}</div>
               <div class="pdf-course-meta">
-                <span class="pdf-group-pill">${course.groups.length} ${isAr ? 'مجموعات' : 'groups'}</span>
-                <span class="pdf-group-pill">${totalSessions} ${isAr ? 'حصص/فترات' : 'sessions'}</span>
-                ${uniqueDoctors.length > 0 ? `<span class="pdf-group-pill">👨‍🏫 ${uniqueDoctors.slice(0, 2).join(', ')}${uniqueDoctors.length > 2 ? '...' : ''}</span>` : ''}
+                <span class="pdf-group-pill">${escapeHtml(course.groups.length)} ${isAr ? 'مجموعات' : 'groups'}</span>
+                <span class="pdf-group-pill">${escapeHtml(totalSessions)} ${isAr ? 'حصص/فترات' : 'sessions'}</span>
+                ${uniqueDoctors.length > 0 ? `<span class="pdf-group-pill">${escapeHtml(uniqueDoctors.slice(0, 2).join(', '))}${uniqueDoctors.length > 2 ? '...' : ''}</span>` : ''}
               </div>
             </div>
           </div>
@@ -1425,7 +1854,10 @@ const App = (() => {
     }
 
     updatePdfSelectedCount();
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+      rememberFocusForModal();
+      modal.style.display = 'flex';
+    }
   }
 
   function updatePdfSelectedCount() {
@@ -1452,6 +1884,7 @@ const App = (() => {
     const modal = document.getElementById('pdf-courses-modal');
     if (modal) modal.style.display = 'none';
     state.pendingPdfCourses = null;
+    restoreFocusAfterModal();
   }
 
   function confirmPdfImport() {
@@ -1591,11 +2024,11 @@ const App = (() => {
       <div style="display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap;">
         <div style="flex: 1; min-width: 200px;">
           <label style="font-size: 0.85rem; font-weight: 600;">${isAr ? 'اسم المقرر:' : 'Course Name:'}</label>
-          <input type="text" id="draft-course-name" class="textarea-input" style="height: 38px;" value="${draft.courseName}" />
+          <input type="text" id="draft-course-name" class="textarea-input" style="height: 38px;" value="${escapeHtml(draft.courseName)}" />
         </div>
         <div style="width: 140px;">
           <label style="font-size: 0.85rem; font-weight: 600;">${isAr ? 'كود المقرر:' : 'Course Code:'}</label>
-          <input type="text" id="draft-course-code" class="textarea-input" style="height: 38px;" value="${draft.code}" />
+          <input type="text" id="draft-course-code" class="textarea-input" style="height: 38px;" value="${escapeHtml(draft.code)}" />
         </div>
       </div>
       <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 12px;">
@@ -1620,10 +2053,10 @@ const App = (() => {
     draft.blocks.forEach((b, idx) => {
       html += `
         <tr style="border-bottom: 1px solid var(--border-color);">
-          <td style="padding: 8px; font-weight: 600;">${b.day}</td>
-          <td style="padding: 8px;">Slots ${b.startSlot}-${b.endSlot}</td>
+          <td style="padding: 8px; font-weight: 600;">${escapeHtml(b.day)}</td>
+          <td style="padding: 8px;">Slots ${escapeHtml(b.startSlot)}-${escapeHtml(b.endSlot)}</td>
           <td style="padding: 8px;">
-            <input type="text" value="${b.group}" style="width: 50px; padding: 3px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px;"
+            <input type="text" value="${escapeHtml(b.group)}" style="width: 50px; padding: 3px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px;"
                    onchange="App.updateDraftBlock(${idx}, 'group', this.value.toUpperCase())" />
           </td>
           <td style="padding: 8px;">
@@ -1635,7 +2068,7 @@ const App = (() => {
             </select>
           </td>
           <td style="padding: 8px;">
-            <input type="text" placeholder="${isAr ? 'اسم الدكتور' : 'Doctor Name'}" value="${b.instructor || ''}" style="width: 100%; padding: 3px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px;"
+            <input type="text" placeholder="${isAr ? 'اسم الدكتور' : 'Doctor Name'}" value="${escapeHtml(b.instructor || '')}" style="width: 100%; padding: 3px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px;"
                    onchange="App.updateDraftBlock(${idx}, 'instructor', this.value)" />
           </td>
           <td style="padding: 8px;">
@@ -1776,12 +2209,12 @@ const App = (() => {
       pill.classList.remove('is-offline');
       pill.classList.add('is-online');
       pill.setAttribute('title', detailText || `github.com/${owner}/${repo}/tree/${branch}`);
-      pill.innerHTML = `<span>🟢</span> <span>${isAr ? 'قاعدة بيانات سحابية متصلة' : 'Public Cloud Database'}</span>`;
+      pill.innerHTML = `<span class="repo-status-dot" aria-hidden="true"></span><span>${isAr ? 'قاعدة بيانات سحابية متصلة' : 'Public Cloud Database'}</span>`;
     } else {
       pill.classList.remove('is-online');
       pill.classList.add('is-offline');
       pill.setAttribute('title', detailText || 'Offline / Local Schedule Cache');
-      pill.innerHTML = `<span>🟠</span> <span>${isAr ? 'قاعدة بيانات محلية / غير متصل' : 'Offline / Local Database'}</span>`;
+      pill.innerHTML = `<span class="repo-status-dot" aria-hidden="true"></span><span>${isAr ? 'قاعدة بيانات محلية / غير متصل' : 'Offline / Local Database'}</span>`;
     }
   }
 
@@ -1795,31 +2228,27 @@ const App = (() => {
     for (const ep of endpoints) {
       try {
         const url = `${ep.base}subjects_index.json${cacheBuster}`;
-        const resp = await fetch(url);
-        if (resp.ok) {
-          const json = await resp.json();
-          const list = Array.isArray(json) ? json : (json && Array.isArray(json.subjects) ? json.subjects : null);
-          if (list && list.length > 0) {
-            state.subjectsIndex = list;
-            try {
-              localStorage.setItem('sched_subjects_index', JSON.stringify(list));
-            } catch (e) {}
+        const json = await fetchJsonWithTimeout(url, { timeoutMs: 10000, retries: 1 });
+        const list = Array.isArray(json) ? json : (json && Array.isArray(json.subjects) ? json.subjects : null);
+        if (list && list.length > 0) {
+          state.subjectsIndex = list;
+          CatalogCache.set('sched_subjects_index', list).catch(() => {});
+          try { localStorage.removeItem('sched_subjects_index'); } catch (e) {}
 
-            // Refresh active search query if user is currently typing in the searcher
-            const searchInput = document.getElementById('input-major-course-search');
-            if (searchInput && searchInput.value.trim()) {
-              const q = searchInput.value.trim();
-              const results = searchMajorCourses(q);
-              renderMajorSearchResults(results, q);
-            }
-            return list;
+          // Refresh active search query if user is currently typing in the searcher
+          const searchInput = document.getElementById('input-major-course-search');
+          if (searchInput && searchInput.value.trim()) {
+            const q = searchInput.value.trim();
+            const results = searchMajorCourses(q);
+            renderMajorSearchResults(results, q);
           }
+          return list;
         }
       } catch (err) {
         // Continue trying next endpoint
       }
     }
-    return state.subjectsIndex || [];
+    return null;
   }
 
   /**
@@ -1834,14 +2263,11 @@ const App = (() => {
     for (const ep of endpoints) {
       try {
         const url = `${ep.base}index.json${cacheBuster}`;
-        const resp = await fetch(url);
-        if (resp.ok) {
-          const json = await resp.json();
-          if (ScheduleParser.isCatalogManifest(json)) {
-            fetchedData = json;
-            successfulEndpoint = ep.name;
-            break;
-          }
+        const json = await fetchJsonWithTimeout(url, { timeoutMs: 10000, retries: 1 });
+        if (ScheduleParser.isCatalogManifest(json)) {
+          fetchedData = json;
+          successfulEndpoint = ep.name;
+          break;
         }
       } catch (err) {
         // Continue trying next endpoint
@@ -1852,9 +2278,8 @@ const App = (() => {
       const parsedCatalog = ScheduleParser.parseCatalogManifest(fetchedData);
       if (parsedCatalog) {
         state.majorCatalog = parsedCatalog;
-        try {
-          localStorage.setItem('sched_major_catalog', JSON.stringify(parsedCatalog));
-        } catch (e) {}
+        CatalogCache.set('sched_major_catalog', parsedCatalog, { catalogVersion: parsedCatalog.updatedAt || '' }).catch(() => {});
+        try { localStorage.setItem('sched_major_catalog', JSON.stringify(parsedCatalog)); } catch (e) {}
 
         const isOnline = (successfulEndpoint === 'jsdelivr' || successfulEndpoint === 'github_raw' || successfulEndpoint === 'custom');
         updateRepoStatusPill(isOnline);
@@ -1967,12 +2392,12 @@ const App = (() => {
       }
 
       if (deptSelect) {
-        deptSelect.innerHTML = `<option value="">${isAr ? '-- اختر القسم --' : '-- Choose Department --'}</option>`;
+        deptSelect.innerHTML = `<option value="">${isAr ? '-- القسم --' : '-- Department --'}</option>`;
         deptSelect.disabled = true;
         deptSelect.value = '';
       }
       if (periodSelect) {
-        periodSelect.innerHTML = `<option value="">${isAr ? '-- اختر الفترة --' : '-- Choose Period --'}</option>`;
+        periodSelect.innerHTML = `<option value="">${isAr ? '-- الفترة --' : '-- Period --'}</option>`;
         periodSelect.disabled = true;
         periodSelect.value = '';
       }
@@ -2003,6 +2428,7 @@ const App = (() => {
     try {
       localStorage.removeItem('sched_major_id');
       localStorage.removeItem('sched_major_json');
+      CatalogCache.remove('sched_major_json').catch(() => {});
     } catch (e) {}
 
     const majorSelect = document.getElementById('select-major-college');
@@ -2022,12 +2448,14 @@ const App = (() => {
 
     let filePath = '';
     let majorTitle = '';
+    let resolvedMajorId = '';
 
     if (state.majorCatalog && Array.isArray(state.majorCatalog.majors)) {
       const entry = state.majorCatalog.majors.find(m => m.id === majorIdOrPath || m.file === majorIdOrPath);
       if (entry) {
         filePath = entry.file;
         majorTitle = entry.title;
+        resolvedMajorId = entry.id;
         state.selectedMajorId = entry.id;
       }
     }
@@ -2035,6 +2463,7 @@ const App = (() => {
     if (!filePath) {
       if (typeof majorIdOrPath === 'string' && majorIdOrPath.endsWith('.json')) {
         filePath = majorIdOrPath;
+        resolvedMajorId = majorIdOrPath;
       } else {
         return null;
       }
@@ -2046,18 +2475,11 @@ const App = (() => {
 
     for (const ep of endpoints) {
       try {
-        let cleanPath = filePath;
-        if (ep.name === 'local' && cleanPath.startsWith('colleges/')) {
-          cleanPath = cleanPath.replace('colleges/', '');
-        }
-        const url = `${ep.base}${cleanPath}${cacheBuster}`;
-        const resp = await fetch(url);
-        if (resp.ok) {
-          const json = await resp.json();
-          if (ScheduleParser.isMajorScheduleJson(json)) {
-            fetchedSchedule = json;
-            break;
-          }
+        const url = `${ep.base}${filePath}${cacheBuster}`;
+        const json = await fetchJsonWithTimeout(url, { timeoutMs: 25000, retries: 1 });
+        if (ScheduleParser.isMajorScheduleJson(json)) {
+          fetchedSchedule = json;
+          break;
         }
       } catch (err) {
         // Continue trying next endpoint
@@ -2076,11 +2498,14 @@ const App = (() => {
     }
 
     if (fetchedSchedule) {
-      state.selectedMajorId = state.selectedMajorId || majorIdOrPath;
-      loadMajorJsonData(fetchedSchedule, majorTitle || filePath);
+      const finalId = resolvedMajorId || state.selectedMajorId || majorIdOrPath;
+      state.selectedMajorId = finalId;
+      loadMajorJsonData(fetchedSchedule, majorTitle || filePath, finalId);
+      CatalogCache.set('sched_major_json', fetchedSchedule, { majorId: finalId }).catch(() => {});
       try {
-        localStorage.setItem('sched_major_id', state.selectedMajorId);
-        localStorage.setItem('sched_major_json', JSON.stringify(fetchedSchedule));
+        localStorage.setItem('sched_major_id', finalId);
+        // Remove legacy oversized JSON blob from localStorage so 5MB user quota stays free
+        localStorage.removeItem('sched_major_json');
       } catch (e) {}
       return fetchedSchedule;
     }
@@ -2103,16 +2528,21 @@ const App = (() => {
     const isAr = state.currentLang === 'ar';
 
     try {
-      const [catalog] = await Promise.all([
+      const [catalog, idxList] = await Promise.all([
         fetchPublicCatalog(true),
         fetchSubjectsIndex(true)
       ]);
       const activeMajorId = state.selectedMajorId;
-      if (activeMajorId) {
-        await fetchMajorFile(activeMajorId, true);
+      let majorUpdated = null;
+      if (activeMajorId && activeMajorId !== 'custom_uploaded_file') {
+        majorUpdated = await fetchMajorFile(activeMajorId, true);
       }
 
-      showToast(isAr ? 'تم تحديث الجداول والمقررات من فرع المستودع بنجاح! 🌐' : 'Schedules & subjects updated from repository branch! 🌐', 'success');
+      if (catalog || (Array.isArray(idxList) && idxList.length > 0) || majorUpdated) {
+        showToast(isAr ? 'تم تحديث الجداول والمقررات من فرع المستودع بنجاح!' : 'Schedules & subjects updated from repository branch!', 'success');
+      } else {
+        showToast(isAr ? 'تعذر الاتصال بالمستودع العام. يتم استخدام البيانات المخزنة محلياً.' : 'Could not reach public repository. Using cached data.', 'warning');
+      }
     } catch (err) {
       showToast(isAr ? 'تعذر الاتصال بالمستودع العام. تم استخدام البيانات المخزنة.' : 'Could not reach public repository. Using cached data.', 'warning');
     } finally {
@@ -2128,7 +2558,7 @@ const App = (() => {
   function initMajorExplorer() {
     setupMajorEventListeners();
 
-    // 1. Check cached catalog & subjects index from localStorage
+    // 1. Check cached catalog & subjects index synchronously from localStorage (legacy migration)
     const savedCatalog = localStorage.getItem('sched_major_catalog');
     if (savedCatalog) {
       try {
@@ -2145,11 +2575,13 @@ const App = (() => {
         const parsedIdx = JSON.parse(savedSubjectsIdx);
         if (Array.isArray(parsedIdx) && parsedIdx.length > 0) {
           state.subjectsIndex = parsedIdx;
+          CatalogCache.set('sched_subjects_index', parsedIdx).catch(() => {});
+          localStorage.removeItem('sched_subjects_index');
         }
       } catch (e) {}
     }
 
-    // 2. Check cached major schedule from localStorage only if explicitly saved by user
+    // 2. Check cached major schedule from localStorage (migrate oversized JSON into IndexedDB)
     const savedMajorId = localStorage.getItem('sched_major_id');
     const savedMajor = localStorage.getItem('sched_major_json');
     let majorLoaded = false;
@@ -2159,7 +2591,9 @@ const App = (() => {
         const meta = ScheduleParser.getMajorMetadata(parsed);
         if (ScheduleParser.isMajorScheduleJson(parsed) && meta && (meta.totalClassesFound > 0 || (parsed.metadata && parsed.metadata.totalClassesFound > 0))) {
           state.selectedMajorId = savedMajorId;
-          loadMajorJsonData(parsed, 'Saved Local Major');
+          loadMajorJsonData(parsed, meta.title || savedMajorId, savedMajorId);
+          CatalogCache.set('sched_major_json', parsed, { majorId: savedMajorId }).catch(() => {});
+          localStorage.removeItem('sched_major_json');
           majorLoaded = true;
         } else {
           localStorage.removeItem('sched_major_id');
@@ -2174,9 +2608,25 @@ const App = (() => {
     // 3. Populate initial college selector dropdown
     populateMajorCollegeSelector();
 
-    // 4. If no major schedule was saved, default to no faculty selected (do NOT load any default courses)
-    if (!majorLoaded) {
+    // 4. If no major schedule was saved synchronously, check IndexedDB asynchronously before resetting
+    if (!majorLoaded && !savedMajorId) {
       resetMajorSelectionState();
+    } else if (!majorLoaded && savedMajorId) {
+      CatalogCache.get('sched_major_json').then(record => {
+        if (record && record.value && ScheduleParser.isMajorScheduleJson(record.value) && !state.majorData) {
+          const meta = ScheduleParser.getMajorMetadata(record.value);
+          state.selectedMajorId = record.majorId || savedMajorId;
+          loadMajorJsonData(record.value, (meta && meta.title) || savedMajorId, state.selectedMajorId);
+        }
+      }).catch(() => {});
+    }
+
+    if (!state.subjectsIndex || state.subjectsIndex.length === 0) {
+      CatalogCache.get('sched_subjects_index').then(record => {
+        if (record && Array.isArray(record.value) && record.value.length > 0 && state.subjectsIndex.length === 0) {
+          state.subjectsIndex = record.value;
+        }
+      }).catch(() => {});
     }
 
     // 5. Connect to `schedules-data` branch asynchronously in background for catalog & subjects index
@@ -2185,6 +2635,9 @@ const App = (() => {
   }
 
   function setupMajorEventListeners() {
+    if (majorListenersInitialized) return;
+    majorListenersInitialized = true;
+
     // JSON file upload
     const fileInput = document.getElementById('input-major-json-file');
     fileInput?.addEventListener('change', e => {
@@ -2196,10 +2649,11 @@ const App = (() => {
           const parsed = JSON.parse(evt.target.result);
           if (ScheduleParser.isMajorScheduleJson(parsed)) {
             state.selectedMajorId = 'custom_uploaded_file';
-            loadMajorJsonData(parsed, file.name);
+            loadMajorJsonData(parsed, file.name, 'custom_uploaded_file');
+            CatalogCache.set('sched_major_json', parsed, { majorId: 'custom_uploaded_file' }).catch(() => {});
             try {
               localStorage.setItem('sched_major_id', 'custom_uploaded_file');
-              localStorage.setItem('sched_major_json', evt.target.result);
+              localStorage.removeItem('sched_major_json');
             } catch (err) {}
             showToast(state.currentLang === 'ar' ? 'تم قراءة ملف الكلية بنجاح!' : 'Major schedule loaded successfully!', 'success');
           } else {
@@ -2270,11 +2724,39 @@ const App = (() => {
       }, 150);
     });
 
+    searchInput?.addEventListener('keydown', e => {
+      if (!searchDropdown || searchDropdown.style.display === 'none') return;
+      const items = Array.from(searchDropdown.querySelectorAll('.major-search-item'));
+      if (items.length === 0) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.searchActiveIndex = (state.searchActiveIndex + 1) % items.length;
+        items.forEach((el, idx) => el.classList.toggle('is-active-option', idx === state.searchActiveIndex));
+        items[state.searchActiveIndex].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.searchActiveIndex = (state.searchActiveIndex <= 0 ? items.length - 1 : state.searchActiveIndex - 1);
+        items.forEach((el, idx) => el.classList.toggle('is-active-option', idx === state.searchActiveIndex));
+        items[state.searchActiveIndex].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter' && state.searchActiveIndex >= 0 && items[state.searchActiveIndex]) {
+        e.preventDefault();
+        const addBtn = items[state.searchActiveIndex].querySelector('.btn-add-major-course');
+        if (addBtn) addBtn.click();
+      } else if (e.key === 'Escape') {
+        searchDropdown.style.display = 'none';
+        searchInput.setAttribute('aria-expanded', 'false');
+        state.searchActiveIndex = -1;
+      }
+    });
+
     searchClear?.addEventListener('click', () => {
       if (searchInput) {
         searchInput.value = '';
+        searchInput.setAttribute('aria-expanded', 'false');
         searchInput.focus();
       }
+      state.searchActiveIndex = -1;
       searchClear.style.display = 'none';
       if (searchDropdown) {
         searchDropdown.style.display = 'none';
@@ -2285,21 +2767,28 @@ const App = (() => {
     document.addEventListener('click', e => {
       if (!e.target.closest('.major-search-bar-container')) {
         if (searchDropdown) searchDropdown.style.display = 'none';
+        if (searchInput) searchInput.setAttribute('aria-expanded', 'false');
+        state.searchActiveIndex = -1;
       }
     });
 
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && searchDropdown) {
         searchDropdown.style.display = 'none';
+        if (searchInput) searchInput.setAttribute('aria-expanded', 'false');
+        state.searchActiveIndex = -1;
       }
     });
   }
 
-  function loadMajorJsonData(jsonData, sourceName = '') {
+  function loadMajorJsonData(jsonData, sourceName = '', majorId = '') {
     state.majorData = jsonData;
     const meta = ScheduleParser.getMajorMetadata(jsonData) || {};
     state.selectedMajor = meta.title || sourceName || 'College Timetable';
-    if (sourceName) {
+    if (majorId) {
+      state.selectedMajorId = majorId;
+    } else if (sourceName) {
+      // Preserve backward compatibility for direct 2-arg calls (e.g. Suites 47 & 50)
       state.selectedMajorId = sourceName;
     } else if (!state.selectedMajorId) {
       if (state.majorCatalog && Array.isArray(state.majorCatalog.majors)) {
@@ -2347,7 +2836,7 @@ const App = (() => {
 
     const depts = ScheduleParser.getMajorDepartments(state.majorData);
     const isAr = state.currentLang === 'ar';
-    let html = `<option value="">${isAr ? '-- اختر القسم --' : '-- Choose Department --'}</option>`;
+    let html = `<option value="">${isAr ? '-- القسم --' : '-- Department --'}</option>`;
 
     depts.forEach(d => {
       const countLabel = d.totalSchedules > 0 ? ` (${d.totalSchedules} ${isAr ? 'جدول' : 'schedules'})` : '';
@@ -2366,7 +2855,7 @@ const App = (() => {
       state.selectedDepartment = '';
       const periodSelect = document.getElementById('select-major-period');
       if (periodSelect) {
-        periodSelect.innerHTML = `<option value="">${isAr ? '-- اختر الفترة --' : '-- Choose Period --'}</option>`;
+        periodSelect.innerHTML = `<option value="">${isAr ? '-- الفترة --' : '-- Period --'}</option>`;
         periodSelect.disabled = true;
       }
       const previewBox = document.getElementById('major-courses-preview');
@@ -2391,22 +2880,26 @@ const App = (() => {
    */
   function searchMajorCourses(query, maxResults = 30) {
     if (!query) return [];
-    const q = String(query).trim().toLowerCase();
+    const q = normalizeSearchText(query);
+    const qCompact = q.replace(/\s+/g, '');
     if (!q) return [];
 
     // Unified map keyed by `${facultyId}:::${courseCode.toUpperCase()}`
     const unifiedMap = new Map();
 
-    function computeMatchScore(codeLower, nameLower, instructors, departments) {
-      if (codeLower === q) return 100;
-      if (codeLower.startsWith(q)) return 80;
-      if (codeLower.includes(q)) return 65;
-      if (nameLower.startsWith(q)) return 60;
-      if (nameLower.includes(q)) return 50;
-      if (Array.isArray(instructors) && instructors.some(inst => inst && inst.toLowerCase().includes(q))) {
+    function computeMatchScore(codeRaw, nameRaw, instructors, departments) {
+      const codeNorm = normalizeSearchText(codeRaw);
+      const codeCompact = codeNorm.replace(/\s+/g, '');
+      const nameNorm = normalizeSearchText(nameRaw);
+      if (codeNorm === q || codeCompact === qCompact) return 100;
+      if (codeNorm.startsWith(q) || codeCompact.startsWith(qCompact)) return 80;
+      if (codeNorm.includes(q) || codeCompact.includes(qCompact)) return 65;
+      if (nameNorm.startsWith(q)) return 60;
+      if (nameNorm.includes(q)) return 50;
+      if (Array.isArray(instructors) && instructors.some(inst => inst && normalizeSearchText(inst).includes(q))) {
         return 40;
       }
-      if (Array.isArray(departments) && departments.some(d => d && d.toLowerCase().includes(q))) {
+      if (Array.isArray(departments) && departments.some(d => d && normalizeSearchText(d).includes(q))) {
         return 30;
       }
       return 0;
@@ -2556,62 +3049,74 @@ const App = (() => {
    */
   function renderMajorSearchResults(results, query) {
     const dropdown = document.getElementById('major-course-search-dropdown');
+    const searchInput = document.getElementById('input-major-course-search');
     if (!dropdown) return;
 
     const isAr = state.currentLang === 'ar';
+    state.searchActiveIndex = -1;
     if (!query || query.trim().length === 0) {
       dropdown.style.display = 'none';
       dropdown.innerHTML = '';
+      if (searchInput) searchInput.setAttribute('aria-expanded', 'false');
       return;
     }
 
     if (results.length === 0) {
       dropdown.innerHTML = `
         <div class="major-search-empty">
-          <span>🔍</span> ${isAr ? `لم يتم العثور على مادة تطابق "${query}"` : `No subjects found matching "${query}"`}
+          <span>${isAr ? `لم يتم العثور على مادة تطابق "${escapeHtml(query)}"` : `No subjects found matching "${escapeHtml(query)}"`}</span>
         </div>
       `;
       dropdown.style.display = 'block';
+      if (searchInput) searchInput.setAttribute('aria-expanded', 'true');
       return;
     }
 
     let html = '';
     results.forEach(r => {
-      const doctors = (r.instructors || []).filter(i => /^(د\.|د\/|د\s+|Dr\.|Dr\s+|Doctor\s+|Prof\.|أ\.د\.?)/i.test(i));
-      const tas = (r.instructors || []).filter(i => !/^(د\.|د\/|د\s+|Dr\.|Dr\s+|Doctor\s+|Prof\.|أ\.د\.?)/i.test(i));
+      const doctors = (r.instructors || []).filter(i => /^(د\.|د\/|د\s+|Dr\.|Dr\s+|Doctor\s+|Prof\.|أ\.م\.د\.?|أ\.د\.?)/i.test(i));
+      const tas = (r.instructors || []).filter(i => !/^(د\.|د\/|د\s+|Dr\.|Dr\s+|Doctor\s+|Prof\.|أ\.م\.د\.?|أ\.د\.?)/i.test(i));
 
       let instHtml = '';
       if (doctors.length > 0) {
-        instHtml += `<span>👨‍🏫 ${doctors.slice(0, 2).join(', ')}${doctors.length > 2 ? '...' : ''}</span>`;
+        instHtml += `<span>${isAr ? 'د.: ' : 'Dr.: '}${escapeHtml(doctors.slice(0, 2).join(', '))}${doctors.length > 2 ? '...' : ''}</span>`;
       }
       if (tas.length > 0) {
-        instHtml += `<span>👨‍💼 ${tas.slice(0, 2).join(', ')}${tas.length > 2 ? '...' : ''}</span>`;
+        instHtml += `<span>${isAr ? 'معيد: ' : 'TA: '}${escapeHtml(tas.slice(0, 2).join(', '))}${tas.length > 2 ? '...' : ''}</span>`;
       }
 
-      const facLabel = isAr ? (r.facultyTitle || r.facultyTitleEn || '') : (r.facultyTitleEn || r.facultyTitle || '');
+      const facLabel = escapeHtml(isAr ? (r.facultyTitle || r.facultyTitleEn || '') : (r.facultyTitleEn || r.facultyTitle || ''));
       const isAlreadyAdded = state.courses.some(c => c.code.toUpperCase() === r.courseCode.toUpperCase());
       const btnText = isAlreadyAdded
         ? (isAr ? '✓ مضافة (تحديث)' : '✓ Added (Update)')
         : (isAr ? '+ إضافة المادة' : '+ Add Subject');
       const btnClass = isAlreadyAdded ? 'btn-outline' : 'btn-primary';
+      const safeCode = escapeHtml(r.courseCode);
+      const safeName = escapeHtml(r.courseName);
+      const safeDept = escapeHtml(r.deptDisplay || '');
+      const safePeriod = escapeHtml(r.periodKey || '');
 
       html += `
-        <div class="major-search-item" data-code="${r.courseCode}">
+        <div class="major-search-item" role="option" data-code="${safeCode}">
           <div class="major-search-item-info">
             <div class="major-search-item-header">
-              <span class="major-search-item-code">${r.courseCode}</span>
-              <span class="major-search-item-name">${r.courseName}</span>
+              <span class="major-search-item-code">${safeCode}</span>
+              <span class="major-search-item-name">${safeName}</span>
             </div>
             <div class="major-search-item-meta">
-              ${facLabel ? `<span>🎓 ${facLabel}</span> • ` : ''}
-              ${r.deptDisplay ? `<span>🏢 ${r.deptDisplay}</span> • ` : ''}
-              ${r.periodKey ? `<span>📅 ${isAr ? 'الفترة ' : 'Period '}${r.periodKey}</span> • ` : ''}
-              <span><strong>${r.groupsCount}</strong> ${isAr ? 'مجموعات' : 'groups'}</span>
+              ${facLabel ? `<span>${facLabel}</span> • ` : ''}
+              ${safeDept ? `<span>${safeDept}</span> • ` : ''}
+              ${safePeriod ? `<span>${isAr ? 'الفترة ' : 'Period '}${safePeriod}</span> • ` : ''}
+              <span><strong>${escapeHtml(r.groupsCount)}</strong> ${isAr ? 'مجموعات' : 'groups'}</span>
             </div>
             ${instHtml ? `<div class="major-search-item-doctors">${instHtml}</div>` : ''}
           </div>
           <button type="button" class="btn btn-sm ${btnClass} btn-add-major-course"
-                  onclick="App.addMajorCourseToWebsite('${encodeURIComponent(r.deptKey || '')}', '${encodeURIComponent(r.periodKey || '')}', '${encodeURIComponent(r.courseCode)}', '${encodeURIComponent(r.facultyId || '')}', '${encodeURIComponent(r.file || '')}')">
+                  data-dept="${encodeURIComponent(r.deptKey || '')}"
+                  data-period="${encodeURIComponent(r.periodKey || '')}"
+                  data-course-code="${encodeURIComponent(r.courseCode)}"
+                  data-faculty="${encodeURIComponent(r.facultyId || '')}"
+                  data-file="${encodeURIComponent(r.file || '')}">
             <span>${btnText}</span>
           </button>
         </div>
@@ -2620,6 +3125,18 @@ const App = (() => {
 
     dropdown.innerHTML = html;
     dropdown.style.display = 'block';
+    if (searchInput) searchInput.setAttribute('aria-expanded', 'true');
+    dropdown.querySelectorAll('.btn-add-major-course').forEach(btn => {
+      btn.addEventListener('click', () => {
+        addMajorCourseToWebsite(
+          btn.getAttribute('data-dept'),
+          btn.getAttribute('data-period'),
+          btn.getAttribute('data-course-code'),
+          btn.getAttribute('data-faculty'),
+          btn.getAttribute('data-file')
+        );
+      });
+    });
   }
 
   /**
@@ -2731,13 +3248,10 @@ const App = (() => {
     for (const relPath of candidatePaths) {
       for (const ep of endpoints) {
         try {
-          const resp = await fetch(`${ep.base}${relPath}`);
-          if (resp.ok) {
-            const json = await resp.json();
-            if (json && json.code && Array.isArray(json.groups)) {
-              extractedCourse = json;
-              break;
-            }
+          const json = await fetchJsonWithTimeout(`${ep.base}${relPath}`, { timeoutMs: 10000, retries: 1 });
+          if (json && json.code && Array.isArray(json.groups)) {
+            extractedCourse = json;
+            break;
           }
         } catch (err) {
           // Try next endpoint
@@ -2763,7 +3277,7 @@ const App = (() => {
     const isAr = state.currentLang === 'ar';
 
     if (!deptName || !state.majorData) {
-      periodSelect.innerHTML = `<option value="">${isAr ? '-- اختر الفترة --' : '-- Choose Period --'}</option>`;
+      periodSelect.innerHTML = `<option value="">${isAr ? '-- الفترة --' : '-- Period --'}</option>`;
       periodSelect.disabled = true;
       state.selectedPeriod = '';
       state.discoveredMajorCourses = [];
@@ -2796,7 +3310,7 @@ const App = (() => {
     }
 
     periodSelect.disabled = false;
-    let html = `<option value="">${isAr ? '-- اختر الفترة --' : '-- Choose Period --'}</option>`;
+    let html = `<option value="">${isAr ? '-- الفترة --' : '-- Period --'}</option>`;
     periods.forEach(p => {
       let activeText = '';
       if (p.activeCourses > 0 || p.totalCourses > 0) {
@@ -2909,7 +3423,7 @@ const App = (() => {
         fallbackDiv.style.display = 'block';
         fallbackBtn.textContent = isAr
           ? `⚡ اختيار الفترة ${altPeriod.periodName} (${altPeriod.coursesCount} مواد)`
-          : `⚡ Choose Period ${altPeriod.periodName} (${altPeriod.coursesCount} subjects)`;
+          : `Choose Period ${altPeriod.periodName} (${altPeriod.coursesCount} subjects)`;
         fallbackBtn.onclick = () => {
           const pSel = document.getElementById('select-major-period');
           if (pSel) pSel.value = altPeriod.periodName;
@@ -3068,11 +3582,12 @@ const App = (() => {
     state.isSampleData = false;
     try { localStorage.setItem('sched_is_sample', 'false'); } catch (e) {}
 
-    // Reset solutions so optimizer runs fresh on user request
+    // Reset solutions and stale manual picks so optimizer runs fresh on user request
     state.solutions = [];
     state.filteredSolutions = [];
     state.activeSolutionIndex = 0;
     state.doctorPreferences = {};
+    state.manualSchedule = {};
 
     saveStateToStorage();
     renderCoursesList();
@@ -3167,28 +3682,35 @@ const App = (() => {
         <div class="course-faculty-badges">
           ${docsList.length > 0 ? `
             <div class="faculty-badge-row">
-              <span class="faculty-badge-type doctor">👨‍🏫 ${docBadgeLabel}:</span>
-              <span class="faculty-names-list">${docsList.map(d => `<span class="faculty-tag doc-tag">${d}</span>`).join('')}</span>
+              <span class="faculty-badge-type doctor">${docBadgeLabel}:</span>
+              <span class="faculty-names-list">${docsList.map(d => `<span class="faculty-tag doc-tag">${escapeHtml(d)}</span>`).join('')}</span>
             </div>
           ` : ''}
           ${tasList.length > 0 ? `
             <div class="faculty-badge-row">
-              <span class="faculty-badge-type ta">👨‍💼 ${taBadgeLabel}:</span>
-              <span class="faculty-names-list">${tasList.map(t => `<span class="faculty-tag ta-tag">${t}</span>`).join('')}</span>
+              <span class="faculty-badge-type ta">${taBadgeLabel}:</span>
+              <span class="faculty-names-list">${tasList.map(t => `<span class="faculty-tag ta-tag">${escapeHtml(t)}</span>`).join('')}</span>
             </div>
           ` : ''}
         </div>
       ` : '';
 
+      const safeColor = sanitizeColor(c.color, 'var(--info)');
+      const safeCode = escapeHtml(c.code || 'COURSE');
+      const safeName = escapeHtml(c.name || '');
+
       html += `
-        <div class="course-item-card" style="border-top: 4px solid ${c.color || '#3B82F6'};">
+        <div class="course-item-card">
           <div class="course-item-header">
             <div>
-              <span class="course-code-badge">${c.code || 'COURSE'}</span>
-              <div class="course-item-title">${c.name}</div>
+              <div class="course-code-row">
+                <span class="course-color-dot" style="background: ${safeColor};" aria-hidden="true"></span>
+                <span class="course-code-badge">${safeCode}</span>
+              </div>
+              <div class="course-item-title">${safeName}</div>
             </div>
-            <button class="btn-remove-course" title="Remove course" onclick="App.removeCourse(${idx})">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <button type="button" class="btn-remove-course" title="Remove course" aria-label="Remove ${safeCode}" onclick="App.removeCourse(${idx})">
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
             </button>
           </div>
           <div class="course-stats-line">
@@ -3222,22 +3744,41 @@ const App = (() => {
 
   function removeCourse(idx) {
     if (idx >= 0 && idx < state.courses.length) {
-      const removed = state.courses.splice(idx, 1);
-      if (removed[0]) {
-        const cid = removed[0].id;
-        const code = removed[0].code;
+      const isAr = state.currentLang === 'ar';
+      const removedItem = state.courses[idx];
+      const removedManual = {};
+      if (removedItem) {
+        const cid = removedItem.id;
+        const code = removedItem.code;
         for (const key of Object.keys(state.manualSchedule)) {
           const item = state.manualSchedule[key];
           if (item && (item.courseId === cid || item.courseId === code || item.courseCode === code)) {
+            removedManual[key] = item;
             delete state.manualSchedule[key];
           }
         }
       }
+      state.courses.splice(idx, 1);
       saveStateToStorage();
       renderCoursesList();
       renderDoctorPreferences();
       if (state.currentTab === 'manual') renderManualMode();
-      showToast(`Removed course: ${removed[0]?.name}`, 'info');
+      showToast(
+        isAr ? `تم حذف المادة: ${removedItem?.name || ''}` : `Removed course: ${removedItem?.name || ''}`,
+        'info',
+        {
+          actionLabel: isAr ? TRANSLATIONS.ar.undoBtn : TRANSLATIONS.en.undoBtn,
+          onAction: () => {
+            if (!removedItem) return;
+            state.courses.splice(Math.min(idx, state.courses.length), 0, removedItem);
+            Object.assign(state.manualSchedule, removedManual);
+            saveStateToStorage();
+            renderCoursesList();
+            renderDoctorPreferences();
+            if (state.currentTab === 'manual') renderManualMode();
+          }
+        }
+      );
     }
   }
 
@@ -3526,7 +4067,13 @@ const App = (() => {
     const t = TRANSLATIONS[state.currentLang];
 
     if (state.courses.length === 0) {
-      container.innerHTML = `<p style="color: var(--text-secondary);">${state.currentLang === 'ar' ? 'لم يتم إضافة مقررات حتى الآن.' : 'No courses added yet.'}</p>`;
+      const isAr = state.currentLang === 'ar';
+      container.innerHTML = `
+        <div class="empty-recovery-box">
+          <span>${isAr ? 'لم يتم إضافة مقررات بعد. أضف موادك أولاً لترتيب الدكاترة والمعيدين.' : 'No courses added yet. Add your semester subjects first to rank professors and TAs.'}</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.querySelector('.tab-btn[data-tab=courses]')?.click()">${isAr ? 'الانتقال إلى 1. المقررات' : 'Go to Select Subjects'}</button>
+        </div>
+      `;
       return;
     }
 
@@ -3613,11 +4160,18 @@ const App = (() => {
         return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
       });
 
+      const safeCourseColor = sanitizeColor(course.color, 'var(--info)');
+      const safeCourseName = escapeHtml(course.name || '');
+      const safeCourseCode = escapeHtml(courseCode);
+
       html += `
-        <div class="pref-box" style="margin-bottom: 20px;">
-          <div style="font-weight: 700; font-size: 1.05rem; margin-bottom: 10px; color: ${course.color}; display: flex; align-items: center; justify-content: space-between;">
-            <span>${course.name} (${courseCode})</span>
-            <span style="font-size: 0.8rem; font-weight: 500; color: var(--text-muted);">
+        <div class="pref-box">
+          <div class="pref-box-header">
+            <span class="pref-box-title">
+              <span class="course-color-dot" style="background: ${safeCourseColor};" aria-hidden="true"></span>
+              <span>${safeCourseName} (${safeCourseCode})</span>
+            </span>
+            <span class="pref-box-counts">
               ${sortedDocs.length} ${state.currentLang === 'ar' ? 'دكاترة' : 'Doctors'} • ${uniqueInsts.length} ${state.currentLang === 'ar' ? 'معيدين' : 'TAs'}
             </span>
           </div>
@@ -3632,33 +4186,33 @@ const App = (() => {
           const isMandated = currentPref === 'mandate';
           const isAvoided = currentPref === 'avoid';
           const isLove = currentPref === 'love';
+          const safeFormatted = escapeHtml(item.formatted);
 
           html += `
             <div class="doctor-pref-item is-doctor ${isMandated ? 'is-mandated' : ''} ${isAvoided ? 'is-avoided' : ''}">
               <div class="doctor-name-col">
-                <span style="font-size: 16px;">${isMandated ? '🌟' : (item.isUnspecified ? '❓' : '🎓')}</span>
-                <span style="font-weight: 700; color: var(--text-primary); ${isAvoided ? 'text-decoration: line-through; opacity: 0.6;' : ''}">${item.formatted}</span>
+                <span class="doctor-name-text">${safeFormatted}</span>
                 <span class="role-badge doctor-badge">${t.doctorBadge}</span>
-                ${isMandated ? `<span class="role-badge badge-mandated" style="background: linear-gradient(135deg, #F59E0B, #D97706); color: white; font-weight: 800; box-shadow: 0 1px 6px rgba(245, 158, 11, 0.4);">🌟🔒 ${state.currentLang === 'ar' ? 'إجباري في الجدول' : 'Mandated'}</span>` : ''}
-                ${isAvoided ? `<span class="role-badge" style="background: rgba(239, 68, 68, 0.15); color: #EF4444; font-weight: 700;">🚫 ${state.currentLang === 'ar' ? 'مستبعد نهائياً' : 'Excluded'}</span>` : ''}
+                ${isMandated ? `<span class="role-badge badge-mandated">${state.currentLang === 'ar' ? 'إجباري في الجدول' : 'Mandated'}</span>` : ''}
+                ${isAvoided ? `<span class="role-badge badge-excluded">${state.currentLang === 'ar' ? 'مستبعد نهائياً' : 'Excluded'}</span>` : ''}
               </div>
               <div class="doctor-rating-group">
-                <button class="rating-btn ${isMandated ? 'active-mandate' : (isLove ? 'active-love' : '')}"
+                <button type="button" class="rating-btn ${isMandated ? 'active-mandate' : (isLove ? 'active-love' : '')}"
                         title="${isMandated 
                           ? (state.currentLang === 'ar' ? 'دكتور إجباري ومفروض في جميع الجداول (انقر للإلغاء)' : 'Mandated doctor: Guaranteed in all schedules (click to unmandate)')
-                          : (state.currentLang === 'ar' ? 'دكتور مفضل - انقر 3 مرات سريعاً لتثبيته كإجباري 🌟🔒' : 'Favorite doctor - Triple-click to mandate 🌟🔒')}"
-                        onclick="App.handleDoctorPrefClick(event, '${courseCode}', '${escapeQuotes(item.formatted)}', 'love')">
-                  ${isMandated ? `🌟🔒 ${state.currentLang === 'ar' ? 'إجباري' : 'Mandated'}` : `⭐ ${state.currentLang === 'ar' ? 'مفضل' : 'Favorite'}`}
+                          : (state.currentLang === 'ar' ? 'دكتور مفضل - انقر 3 مرات سريعاً لتثبيته كإجباري' : 'Favorite doctor - Triple-click to mandate')}"
+                        data-pref-course="${safeCourseCode}" data-pref-doctor="${safeFormatted}" data-pref-rating="love">
+                  ${isMandated ? (state.currentLang === 'ar' ? 'إجباري' : 'Mandated') : (state.currentLang === 'ar' ? 'مفضل' : 'Favorite')}
                 </button>
-                <button class="rating-btn ${currentPref === 'neutral' ? 'active-neutral' : ''}"
+                <button type="button" class="rating-btn ${currentPref === 'neutral' ? 'active-neutral' : ''}"
                         title="${state.currentLang === 'ar' ? 'عادي' : 'Neutral'}"
-                        onclick="App.handleDoctorPrefClick(event, '${courseCode}', '${escapeQuotes(item.formatted)}', 'neutral')">
-                  ⚪ ${state.currentLang === 'ar' ? 'عادي' : 'Neutral'}
+                        data-pref-course="${safeCourseCode}" data-pref-doctor="${safeFormatted}" data-pref-rating="neutral">
+                  ${state.currentLang === 'ar' ? 'عادي' : 'Neutral'}
                 </button>
-                <button class="rating-btn ${isAvoided ? 'active-avoid' : ''}"
-                        title="${state.currentLang === 'ar' ? 'استبعاد وحظر هذا الدكتور نهائياً من كافة الجداول 🚫' : 'Strictly exclude this doctor from all schedules 🚫'}"
-                        onclick="App.handleDoctorPrefClick(event, '${courseCode}', '${escapeQuotes(item.formatted)}', 'avoid')">
-                  🚫 ${state.currentLang === 'ar' ? 'تجنب (مستبعد)' : 'Avoid'}
+                <button type="button" class="rating-btn ${isAvoided ? 'active-avoid' : ''}"
+                        title="${state.currentLang === 'ar' ? 'استبعاد وحظر هذا الدكتور نهائياً من كافة الجداول' : 'Strictly exclude this doctor from all schedules'}"
+                        data-pref-course="${safeCourseCode}" data-pref-doctor="${safeFormatted}" data-pref-rating="avoid">
+                  ${state.currentLang === 'ar' ? 'تجنب' : 'Avoid'}
                 </button>
               </div>
             </div>
@@ -3674,33 +4228,33 @@ const App = (() => {
           const isMandated = currentPref === 'mandate';
           const isAvoided = currentPref === 'avoid';
           const isLove = currentPref === 'love';
+          const safeFormatted = escapeHtml(item.formatted);
 
           html += `
             <div class="doctor-pref-item ${isMandated ? 'is-mandated' : ''} ${isAvoided ? 'is-avoided' : ''}">
               <div class="doctor-name-col">
-                <span style="font-size: 16px;">${isMandated ? '🌟' : '🔬'}</span>
-                <span style="font-weight: 600; color: var(--text-secondary); ${isAvoided ? 'text-decoration: line-through; opacity: 0.6;' : ''}">${item.formatted}</span>
+                <span class="doctor-name-text">${safeFormatted}</span>
                 <span class="role-badge instructor-badge">${t.instructorBadge}</span>
-                ${isMandated ? `<span class="role-badge badge-mandated" style="background: linear-gradient(135deg, #F59E0B, #D97706); color: white; font-weight: 800;">🌟🔒 ${state.currentLang === 'ar' ? 'إجباري' : 'Mandated'}</span>` : ''}
-                ${isAvoided ? `<span class="role-badge" style="background: rgba(239, 68, 68, 0.15); color: #EF4444; font-weight: 700;">🚫 ${state.currentLang === 'ar' ? 'مستبعد' : 'Excluded'}</span>` : ''}
+                ${isMandated ? `<span class="role-badge badge-mandated">${state.currentLang === 'ar' ? 'إجباري' : 'Mandated'}</span>` : ''}
+                ${isAvoided ? `<span class="role-badge badge-excluded">${state.currentLang === 'ar' ? 'مستبعد' : 'Excluded'}</span>` : ''}
               </div>
               <div class="doctor-rating-group">
-                <button class="rating-btn ${isMandated ? 'active-mandate' : (isLove ? 'active-love' : '')}"
+                <button type="button" class="rating-btn ${isMandated ? 'active-mandate' : (isLove ? 'active-love' : '')}"
                         title="${isMandated 
                           ? (state.currentLang === 'ar' ? 'معيد إجباري في جميع الجداول (انقر للإلغاء)' : 'Mandated instructor (click to unmandate)')
-                          : (state.currentLang === 'ar' ? 'معيد مفضل - انقر 3 مرات سريعاً لتثبيته كإجباري 🌟🔒' : 'Favorite instructor - Triple-click to mandate 🌟🔒')}"
-                        onclick="App.handleDoctorPrefClick(event, '${courseCode}', '${escapeQuotes(item.formatted)}', 'love')">
-                  ${isMandated ? `🌟🔒 ${state.currentLang === 'ar' ? 'إجباري' : 'Mandated'}` : `⭐ ${state.currentLang === 'ar' ? 'مفضل' : 'Favorite'}`}
+                          : (state.currentLang === 'ar' ? 'معيد مفضل - انقر 3 مرات سريعاً لتثبيته كإجباري' : 'Favorite instructor - Triple-click to mandate')}"
+                        data-pref-course="${safeCourseCode}" data-pref-doctor="${safeFormatted}" data-pref-rating="love">
+                  ${isMandated ? (state.currentLang === 'ar' ? 'إجباري' : 'Mandated') : (state.currentLang === 'ar' ? 'مفضل' : 'Favorite')}
                 </button>
-                <button class="rating-btn ${currentPref === 'neutral' ? 'active-neutral' : ''}"
+                <button type="button" class="rating-btn ${currentPref === 'neutral' ? 'active-neutral' : ''}"
                         title="${state.currentLang === 'ar' ? 'عادي' : 'Neutral'}"
-                        onclick="App.handleDoctorPrefClick(event, '${courseCode}', '${escapeQuotes(item.formatted)}', 'neutral')">
-                  ⚪ ${state.currentLang === 'ar' ? 'عادي' : 'Neutral'}
+                        data-pref-course="${safeCourseCode}" data-pref-doctor="${safeFormatted}" data-pref-rating="neutral">
+                  ${state.currentLang === 'ar' ? 'عادي' : 'Neutral'}
                 </button>
-                <button class="rating-btn ${isAvoided ? 'active-avoid' : ''}"
-                        title="${state.currentLang === 'ar' ? 'استبعاد هذا المعيد نهائياً من كافة الجداول 🚫' : 'Strictly exclude this instructor from all schedules 🚫'}"
-                        onclick="App.handleDoctorPrefClick(event, '${courseCode}', '${escapeQuotes(item.formatted)}', 'avoid')">
-                  🚫 ${state.currentLang === 'ar' ? 'تجنب (مستبعد)' : 'Avoid'}
+                <button type="button" class="rating-btn ${isAvoided ? 'active-avoid' : ''}"
+                        title="${state.currentLang === 'ar' ? 'استبعاد هذا المعيد نهائياً من كافة الجداول' : 'Strictly exclude this instructor from all schedules'}"
+                        data-pref-course="${safeCourseCode}" data-pref-doctor="${safeFormatted}" data-pref-rating="avoid">
+                  ${state.currentLang === 'ar' ? 'تجنب' : 'Avoid'}
                 </button>
               </div>
             </div>
@@ -3893,8 +4447,10 @@ const App = (() => {
       state.doctorPreferences[courseCode][canonicalName] = rating;
     }
 
-    // Persist to localStorage immediately
-    localStorage.setItem('sched_doc_prefs', JSON.stringify(state.doctorPreferences));
+    // Persist to localStorage safely
+    try {
+      localStorage.setItem('sched_doc_prefs', JSON.stringify(state.doctorPreferences));
+    } catch (e) {}
 
     // Invalidate stale solutions since constraints changed
     state.solutions = [];
@@ -3961,76 +4517,55 @@ const App = (() => {
    * Run Optimizer Engine with Animated Loading Modal & Progress Bar
    */
   function runOptimizer() {
+    if (state.isOptimizing) return;
+    const isAr = state.currentLang === 'ar';
     if (state.courses.length === 0) {
-      showToast('Please add at least one course first.', 'error');
+      showToast(isAr ? 'يرجى إضافة مادة واحدة على الأقل أولاً.' : 'Please add at least one course first.', 'error');
       return;
     }
 
+    state.isOptimizing = true;
     const modal = document.getElementById('optimizer-loading-modal');
     const stepEl = document.getElementById('optimizer-loading-step');
     const progressBar = document.getElementById('optimizer-progress-bar');
-    const isAr = state.currentLang === 'ar';
 
     if (modal) {
       modal.style.setProperty('display', 'flex', 'important');
     }
-    if (progressBar) progressBar.style.width = '15%';
+    if (progressBar) progressBar.style.width = '30%';
     if (stepEl) {
       stepEl.textContent = isAr
-        ? 'فحص وتجميع مجموعات المواد والمحاضرات...'
-        : 'Analyzing course combinations and lecture groups...';
+        ? 'جاري حساب أفضل الجداول الخالية من التعارض...'
+        : 'Computing clash-free schedules...';
     }
 
-    // Step 2: 120ms
-    setTimeout(() => {
-      if (progressBar) progressBar.style.width = '45%';
-      if (stepEl) {
-        stepEl.textContent = isAr
-          ? 'استبعاد أوقات التدريب المحظورة وأيام الفراغ...'
-          : 'Filtering blocked times and free days...';
-      }
-
-      // Step 3: 240ms
+    // Yield one frame so the loading overlay paints cleanly, then solve immediately (no artificial delay)
+    const runSolve = () => {
       setTimeout(() => {
-        if (progressBar) progressBar.style.width = '80%';
-        if (stepEl) {
-          stepEl.textContent = isAr
-            ? 'تطبيق تفضيلات الدكاترة وحساب فترات الفراغ...'
-            : 'Applying doctor preferences and calculating gaps...';
+        let result;
+        try {
+          result = ScheduleOptimizer.findOptimalSchedules(state.courses, {
+            doctorPreferences: state.doctorPreferences,
+            gapWeight: state.preferences.gapWeight,
+            daysWeight: state.preferences.daysWeight,
+            doctorWeight: state.preferences.doctorWeight,
+            earlyWeight: state.preferences.earlyWeight,
+            freeDays: state.preferences.freeDays,
+            blockedTimes: state.blockedTimes,
+            strictDoctorMode: state.preferences.strictDoctorCombinations !== false
+          });
+        } catch (err) {
+          console.error('Optimizer error:', err);
+          result = { success: false, message: 'An unexpected error occurred during optimization.' };
         }
 
-        // Run Optimizer solver asynchronously
-        setTimeout(() => {
-          let result;
-          try {
-            result = ScheduleOptimizer.findOptimalSchedules(state.courses, {
-              doctorPreferences: state.doctorPreferences,
-              gapWeight: state.preferences.gapWeight,
-              daysWeight: state.preferences.daysWeight,
-              doctorWeight: state.preferences.doctorWeight,
-              earlyWeight: state.preferences.earlyWeight,
-              freeDays: state.preferences.freeDays,
-              blockedTimes: state.blockedTimes,
-              strictDoctorMode: state.preferences.strictDoctorCombinations !== false
-            });
-          } catch (err) {
-            console.error('Optimizer error:', err);
-            result = { success: false, message: 'An unexpected error occurred during optimization.' };
-          }
+        if (progressBar) progressBar.style.width = '100%';
+        if (modal) modal.style.setProperty('display', 'none', 'important');
+        state.isOptimizing = false;
 
-          if (progressBar) progressBar.style.width = '100%';
-          if (stepEl) {
-            stepEl.textContent = isAr
-              ? 'ترتيب أفضل الجداول الخالية من التعارض...'
-              : 'Ranking clash-free schedules...';
-          }
-
-          setTimeout(() => {
-            if (modal) modal.style.setProperty('display', 'none', 'important');
-
-            if (!result.success || !result.solutions || result.solutions.length === 0) {
-              const baseMsg = isAr ? (result.messageAr || result.message) : (result.message || 'No clash-free schedules found.');
-              const tip = isAr
+        if (!result.success || !result.solutions || result.solutions.length === 0) {
+          const baseMsg = isAr ? (result.messageAr || result.message) : (result.message || 'No clash-free schedules found.');
+          const tip = isAr
                 ? ' 💡 يمكنك الضغط على زر "تفريغ الذاكرة 🧹" بأعلى الصفحة للبدء بحالة نظيفة تماماً مثل التصفح المتخفي.'
                 : ' 💡 You can click "Clear Cache 🧹" at the top to reset everything to fresh defaults (like incognito mode).';
               showToast(baseMsg + tip, 'error');
@@ -4061,10 +4596,14 @@ const App = (() => {
                 'success'
               );
             }
-          }, 220);
-        }, 80);
-      }, 120);
-    }, 120);
+      }, 0);
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(runSolve);
+    } else {
+      runSolve();
+    }
   }
 
   /* ==========================================================================
@@ -4075,6 +4614,7 @@ const App = (() => {
    * Main render method for Tab 4
    */
   function renderManualMode() {
+    const manualExportIds = ['btn-manual-export-txt', 'btn-manual-export-csv', 'btn-manual-export-png', 'btn-manual-export-ics', 'btn-manual-share-schedule', 'btn-manual-print'];
     if (!state.courses || state.courses.length === 0) {
       const banner = document.getElementById('manual-status-banner');
       const isAr = state.currentLang === 'ar';
@@ -4082,8 +4622,7 @@ const App = (() => {
         banner.className = 'manual-status-banner';
         banner.innerHTML = `
           <div class="manual-status-main">
-            <span>ℹ️</span>
-            <span>${isAr ? 'لم يتم إضافة مقررات بعد. برجاء إضافة مواد في التبويب الأول أو الضغط على "تحميل المقررات التجريبية".' : 'No courses added yet. Please add courses in Tab 1 or click "Load Example Courses".'}</span>
+            <span>${isAr ? 'لم يتم إضافة مقررات بعد. أضف موادك من التبويب الأول (المقررات والسكاشن) لبناء جدولك اليدوي.' : 'No courses added yet. Add your subjects in Tab 1 (Select Subjects) to build your custom timetable.'}</span>
           </div>
         `;
       }
@@ -4092,9 +4631,24 @@ const App = (() => {
       const coursesContainer = document.getElementById('manual-courses-picker-container');
       if (coursesContainer) coursesContainer.innerHTML = '';
       const ttContainer = document.getElementById('manual-timetable-render-container');
-      if (ttContainer) ttContainer.innerHTML = '';
+      if (ttContainer) {
+        ttContainer.innerHTML = `
+          <div class="empty-recovery-box">
+            <span>${isAr ? 'ستظهر معاينة جدولك اليدوي هنا بعد إضافة موادك.' : 'Your custom timetable preview will appear here once you add subjects.'}</span>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="document.querySelector('.tab-btn[data-tab=courses]')?.click()">${isAr ? 'الانتقال إلى 1. المقررات' : 'Go to Select Subjects'}</button>
+          </div>
+        `;
+      }
+      manualExportIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = true;
+      });
       return;
     }
+    manualExportIds.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = false;
+    });
 
     populateManualDoctorDropdown();
     renderManualDoctorGroups();
@@ -4799,7 +5353,7 @@ const App = (() => {
 
         ${isClashing ? `
           <div class="clash-warning-text ${isSoftClash ? 'is-warning' : ''}">
-            <span>⚠️ ${conflict.detail}</span>
+            <span>⚠️ ${escapeHtml(conflict.detail)}</span>
           </div>
         ` : ''}
 
@@ -4855,9 +5409,9 @@ const App = (() => {
         }
 
         if (query) {
-          const docMatches = (grp.instructors || []).some(i => i.toLowerCase().includes(query)) ||
-            (grp.sessions || []).some(s => (s.instructor || '').toLowerCase().includes(query));
-          const courseMatches = (course.name || '').toLowerCase().includes(query) || (course.code || '').toLowerCase().includes(query);
+          const docMatches = (grp.instructors || []).some(i => normalizeSearchText(i).includes(query)) ||
+            (grp.sessions || []).some(s => normalizeSearchText(s.instructor || '').includes(query));
+          const courseMatches = normalizeSearchText(course.name || '').includes(query) || normalizeSearchText(course.code || '').includes(query);
           if (docMatches || courseMatches) matches = true;
         }
 
@@ -4935,10 +5489,10 @@ const App = (() => {
         <div class="manual-course-row">
           <div class="manual-course-row-header">
             <div style="display: flex; align-items: center; gap: 10px;">
-              <span class="course-color-swatch" style="background: ${course.color || '#3B82F6'}; width: 14px; height: 14px; border-radius: 50%;"></span>
+              <span class="course-color-swatch" style="background: ${sanitizeColor(course.color, '#3B82F6')}; width: 14px; height: 14px; border-radius: 50%;"></span>
               <div>
-                <span style="font-weight: 800; font-size: 1.05rem; color: var(--text-primary);">${course.name}</span>
-                ${course.code && course.code !== course.name ? `<span style="font-size: 0.85rem; color: var(--text-muted); margin-inline-start: 6px;">(${course.code})</span>` : ''}
+                <span style="font-weight: 800; font-size: 1.05rem; color: var(--text-primary);">${escapeHtml(course.name)}</span>
+                ${course.code && course.code !== course.name ? `<span style="font-size: 0.85rem; color: var(--text-muted); margin-inline-start: 6px;">(${escapeHtml(course.code)})</span>` : ''}
               </div>
             </div>
             <div>
@@ -5525,14 +6079,14 @@ const App = (() => {
         prefixHtml = `
           <div class="session-conflict-alert">
             <span>⚠️</span>
-            <span><strong>${isAr ? 'تنبيه تعارض في الجدول:' : 'Schedule Conflict Alert:'}</strong> ${conflictResult.conflicts.filter(c => c.severity === 'danger').map(c => c.detail).join(' • ')}</span>
+            <span><strong>${isAr ? 'تنبيه تعارض في الجدول:' : 'Schedule Conflict Alert:'}</strong> ${conflictResult.conflicts.filter(c => c.severity === 'danger').map(c => escapeHtml(c.detail)).join(' • ')}</span>
           </div>
         `;
       } else {
         prefixHtml = `
           <div class="session-conflict-alert is-warning">
             <span>⚠️</span>
-            <span><strong>${isAr ? 'تنبيه محاضرة مشتركة لنفس الدكتور:' : 'Combined Lecture Notice:'}</strong> ${conflictResult.conflicts.map(c => c.detail).join(' • ')}</span>
+            <span><strong>${isAr ? 'تنبيه محاضرة مشتركة لنفس الدكتور:' : 'Combined Lecture Notice:'}</strong> ${conflictResult.conflicts.map(c => escapeHtml(c.detail)).join(' • ')}</span>
           </div>
         `;
       }
@@ -5580,6 +6134,8 @@ const App = (() => {
 
     if (type === 'txt') {
       handleExportTxt('manual');
+    } else if (type === 'csv') {
+      ScheduleExporter.downloadCsvFile(sol, 'custom_college_timetable.csv', state.courses, state.currentLang);
     } else if (type === 'png') {
       ScheduleExporter.exportToPng(sol);
     } else if (type === 'ics') {
@@ -5679,12 +6235,14 @@ const App = (() => {
     }
 
     toggleScheduleTxtScope('current');
+    rememberFocusForModal();
     modal.style.display = 'flex';
   }
 
   function closeScheduleTxtModal() {
     const modal = document.getElementById('modal-schedule-txt');
     if (modal) modal.style.display = 'none';
+    restoreFocusAfterModal();
   }
 
   function toggleScheduleTxtScope(scope) {
@@ -6199,6 +6757,7 @@ const App = (() => {
   function closeFilterConflictModal() {
     const modal = document.getElementById('modal-filter-conflict');
     if (modal) modal.style.display = 'none';
+    restoreFocusAfterModal();
   }
 
   function applyTimetableFilters() {
@@ -6310,7 +6869,10 @@ const App = (() => {
           </div>
         `;
       }
-      if (modal) modal.style.display = 'flex';
+      if (modal) {
+        rememberFocusForModal();
+        modal.style.display = 'flex';
+      }
     }
 
     renderSolutionsSelector();
@@ -6589,10 +7151,9 @@ const App = (() => {
 
     if (!state.courses || state.courses.length === 0) {
       container.innerHTML = `
-        <div class="empty-state" style="text-align: center; padding: 40px; background: var(--bg-card); border-radius: var(--radius-lg); border: 1px solid var(--border-color);">
-          <div style="font-size: 48px; margin-bottom: 12px;">🔀</div>
+        <div class="empty-state" style="text-align: center; padding: 32px; background: var(--bg-card); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
           <h3>${isAr ? 'لم يتم إضافة مقررات بعد' : 'No Courses Added Yet'}</h3>
-          <p style="color: var(--text-secondary);">${isAr ? 'يرجى إضافة مواد في التبويب الأول أو تحميل المقررات التجريبية.' : 'Please add courses in Tab 1 or click "Load Example Courses" first.'}</p>
+          <p style="color: var(--text-secondary); margin-top: 6px;">${isAr ? 'يرجى إضافة موادك من التبويب الأول أولاً.' : 'Add your subjects in Tab 1 (Select Subjects) first.'}</p>
         </div>
       `;
       if (toolbarContainer) toolbarContainer.innerHTML = '';
@@ -6895,8 +7456,8 @@ const App = (() => {
     const existingIdx = state.blockedTimes.findIndex(b => b.day === day && b.slot === s);
     const isAr = state.currentLang === 'ar';
     const defaultLabel = (day === 'Saturday' && (s === 1 || s === 2))
-      ? (isAr ? 'تدريب ⚽' : 'Training ⚽')
-      : (isAr ? 'وقت محظور 🚫' : 'Blocked Time 🚫');
+      ? (isAr ? 'تدريب' : 'Training')
+      : (isAr ? 'وقت محظور' : 'Blocked Time');
 
     if (existingIdx > -1) {
       state.blockedTimes.splice(existingIdx, 1);
@@ -6924,7 +7485,7 @@ const App = (() => {
     const pb = (ScheduleRenderer.PERIOD_BLOCKS || []).find(b => b.num === p);
     const pTime = pb ? pb.time : '';
     const defaultLabel = (day === 'Saturday' && p === 1)
-      ? (isAr ? 'تدريب السبت ⚽' : 'Saturday Training ⚽')
+      ? (isAr ? 'تدريب السبت' : 'Saturday Training')
       : (isAr ? `فترة ${p} محظورة` : `Period ${p} Blocked`);
 
     const hasBlocked = state.blockedTimes.some(b => b.day === day && (
@@ -6967,11 +7528,13 @@ const App = (() => {
             slot: sl,
             startSlot: sl,
             endSlot: sl,
-            label: isAr ? 'تدريب السبت ⚽' : 'Saturday Training ⚽'
+            label: isAr ? 'تدريب السبت' : 'Saturday Training'
           });
         }
       });
-      showToast(isAr ? 'تم حظر وقت تدريب السبت (08:30 - 10:30)' : 'Blocked Saturday 08:30 - 10:30 (Training)!', 'success');
+      const satPb = (ScheduleRenderer.PERIOD_BLOCKS || []).find(b => b.num === 1);
+      const satTime = satPb ? satPb.time : (state.isRamadanTime ? '09:00 - 10:00' : '08:30 - 10:30');
+      showToast(isAr ? `تم حظر وقت تدريب السبت (${satTime})` : `Blocked Saturday ${satTime} (Training)!`, 'success');
     } else if (type === 'evenings') {
       const days = (ScheduleRenderer.DAYS || []).map(d => d.key);
       days.forEach(day => {
@@ -7013,17 +7576,23 @@ const App = (() => {
   }
 
   /**
-   * Reset doctor preferences, free days, and blocked times to default clean slate
+   * Reset doctor preferences, free days, and blocked times to default clean slate (with Undo)
    */
   function clearPreferencesAndBlocked() {
     const isAr = state.currentLang === 'ar';
+    const snapshot = {
+      blockedTimes: JSON.parse(JSON.stringify(state.blockedTimes || [])),
+      doctorPreferences: JSON.parse(JSON.stringify(state.doctorPreferences || {})),
+      freeDays: (state.preferences.freeDays || []).slice()
+    };
+
     state.blockedTimes = [];
     state.doctorPreferences = {};
     state.preferences.freeDays = [];
     saveStateToStorage();
 
     // Reset UI chips
-    document.querySelectorAll('.day-chip.active').forEach(el => el.classList.remove('active'));
+    syncFreeDayChipsUI();
     renderBlockedPainter();
     renderBlockedList();
     renderDoctorPreferences();
@@ -7031,7 +7600,20 @@ const App = (() => {
       isAr
         ? 'تمت إعادة ضبط تفضيلات الدكاترة وأيام الإجازة والأوقات المحظورة بنجاح!'
         : 'Reset all doctor preferences, free days, and blocked slots to defaults!',
-      'success'
+      'success',
+      {
+        actionLabel: isAr ? TRANSLATIONS.ar.undoBtn : TRANSLATIONS.en.undoBtn,
+        onAction: () => {
+          state.blockedTimes = snapshot.blockedTimes;
+          state.doctorPreferences = snapshot.doctorPreferences;
+          state.preferences.freeDays = snapshot.freeDays;
+          saveStateToStorage();
+          syncFreeDayChipsUI();
+          renderBlockedPainter();
+          renderBlockedList();
+          renderDoctorPreferences();
+        }
+      }
     );
   }
 
@@ -7100,8 +7682,8 @@ const App = (() => {
       const pBadge = isAr ? pb.nameAr : pb.nameEn;
       html += `
         <div class="painter-header-cell" title="${timeStr}">
-          <div style="font-weight: 700;">${pBadge}</div>
-          <div style="font-size: 0.62rem; color: var(--text-muted);">${timeStr}</div>
+          <div>${pBadge}</div>
+          <div class="painter-header-time">${timeStr}</div>
         </div>
       `;
     }
@@ -7120,11 +7702,13 @@ const App = (() => {
         const pb = periodBlocks.find(b => b.num === p) || periodBlocks[p - 1];
         const timeStr = pb ? pb.time : '';
         html += `
-          <div class="painter-slot-cell ${isBlocked ? 'is-blocked' : ''}"
-               title="${day} ${isAr ? pb.nameAr : pb.nameEn} (${timeStr}) - Click to toggle prohibited"
-               onclick="App.toggleBlockedPeriod('${day}', ${p})">
-            ${isBlocked ? '🚫' : ''}
-          </div>
+          <button type="button" class="painter-slot-cell ${isBlocked ? 'is-blocked' : ''}"
+                  aria-pressed="${isBlocked ? 'true' : 'false'}"
+                  aria-label="${dayLabel} ${isAr ? pb.nameAr : pb.nameEn} (${timeStr})"
+                  title="${dayLabel} ${isAr ? pb.nameAr : pb.nameEn} (${timeStr})"
+                  onclick="App.toggleBlockedPeriod('${day}', ${p})">
+            ${isBlocked ? (isAr ? 'محظور' : 'Blocked') : ''}
+          </button>
         `;
       }
     });
@@ -7138,18 +7722,50 @@ const App = (() => {
 
     const isAr = state.currentLang === 'ar';
     if (state.blockedTimes.length === 0) {
-      container.innerHTML = `<span style="font-size: 0.85rem; color: var(--text-muted);">${isAr ? 'لا توجد أوقات محظورة حالياً. اضغط على أي خانة في الجدول أعلاه لحظرها.' : 'No prohibited times set. Click any cell in the grid above to block it.'}</span>`;
+      container.innerHTML = `<span class="form-hint">${isAr ? 'لا توجد أوقات محظورة حالياً. اضغط على أي خانة في الجدول أعلاه لحظرها.' : 'No prohibited times set. Click any cell in the grid above to block it.'}</span>`;
       return;
     }
 
-    let html = '';
+    // Group consecutive slots within the same day/period/label so 1 blocked Period renders 1 chip
+    const grouped = [];
+    const byKey = new Map();
     state.blockedTimes.forEach((b, idx) => {
-      const timeStr = (ScheduleRenderer.PERIOD_TIMES[b.slot] || '').split(' - ')[0];
-      const dayLabel = isAr ? (ScheduleRenderer.DAYS.find(d => d.key === b.day)?.ar || b.day) : b.day;
+      const periodNum = Math.ceil((parseInt(b.slot || b.startSlot, 10) || 1) / 2);
+      const key = `${b.day}|${periodNum}|${b.label || ''}`;
+      if (byKey.has(key)) {
+        byKey.get(key).indices.push(idx);
+      } else {
+        const pb = (ScheduleRenderer.PERIOD_BLOCKS || []).find(p => p.num === periodNum);
+        const entry = {
+          day: b.day,
+          periodNum,
+          timeStr: pb ? pb.time : ((ScheduleRenderer.PERIOD_TIMES[b.slot] || '').split(' - ')[0]),
+          label: b.label,
+          indices: [idx]
+        };
+        byKey.set(key, entry);
+        grouped.push(entry);
+      }
+    });
+
+    let html = '';
+    grouped.forEach(entry => {
+      const dayLabel = isAr ? (ScheduleRenderer.DAYS.find(d => d.key === entry.day)?.ar || entry.day) : entry.day;
+      const pLabel = isAr ? `الفترة ${entry.periodNum}` : `Period ${entry.periodNum}`;
+      const cleanLabel = (entry.label || '')
+        .replace(/\s*\([^)]*\)\s*/g, '')
+        .replace(new RegExp(`^${entry.day}\\s*`, 'i'), '')
+        .trim();
+      const safeDay = escapeHtml(entry.day);
+      const safeDayLabel = escapeHtml(dayLabel);
+      const safeCleanLabel = escapeHtml(cleanLabel);
+      // Dynamically read time from current ScheduleRenderer.PERIOD_BLOCKS so toggling Ramadan updates chips instantly
+      const pbNow = (ScheduleRenderer.PERIOD_BLOCKS || []).find(p => p.num === entry.periodNum);
+      const liveTime = escapeHtml(pbNow ? pbNow.time : entry.timeStr);
       html += `
         <div class="blocked-chip-tag">
-          <span>🚫 ${dayLabel} Slot ${b.slot} (${timeStr}) - ${b.label}</span>
-          <button class="btn-remove-blocked" title="Remove" onclick="App.removeBlockedTime(${idx})">✕</button>
+          <span>${safeDayLabel} ${pLabel} (${liveTime})${safeCleanLabel ? ` - ${safeCleanLabel}` : ''}</span>
+          <button type="button" class="btn-remove-blocked" title="Remove blocked period" aria-label="Remove ${safeDayLabel} ${pLabel}" onclick="App.toggleBlockedPeriod('${safeDay}', ${entry.periodNum})">&times;</button>
         </div>
       `;
     });
@@ -7158,24 +7774,207 @@ const App = (() => {
   }
 
   /**
-   * Toast notification helper
+   * Toast notification helper (XSS-safe text + optional Undo action button)
    */
-  function showToast(message, type = 'info') {
+  function showToast(message, type = 'info', options = {}) {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
     const toast = document.createElement('div');
-    toast.className = `toast toast-${type}`;
-    const icon = type === 'success' ? '✅' : (type === 'error' ? '⚠️' : 'ℹ️');
-    toast.innerHTML = `<span>${icon}</span> <span>${message}</span>`;
-    container.appendChild(toast);
+    toast.className = `toast toast-${escapeHtml(type)}`;
+    const indicator = document.createElement('span');
+    indicator.className = 'toast-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    const msgSpan = document.createElement('span');
+    msgSpan.textContent = String(message == null ? '' : message);
+    toast.appendChild(indicator);
+    toast.appendChild(msgSpan);
 
-    setTimeout(() => {
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
       toast.style.opacity = '0';
       toast.style.transform = 'translateY(10px)';
-      toast.style.transition = 'all 0.3s ease';
-      setTimeout(() => toast.remove(), 300);
-    }, 3500);
+      toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+      setTimeout(() => toast.remove(), 260);
+    };
+
+    if (options && typeof options.onAction === 'function' && options.actionLabel) {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'toast-undo-btn';
+      actionBtn.textContent = options.actionLabel;
+      actionBtn.addEventListener('click', () => {
+        try { options.onAction(); } catch (e) {}
+        dismiss();
+      });
+      toast.appendChild(actionBtn);
+    }
+
+    container.appendChild(toast);
+    setTimeout(dismiss, (options && options.onAction) ? 6000 : 3500);
+  }
+
+  /* ==========================================================================
+     Shareable Schedule Links (#share=...)
+     ========================================================================== */
+  function utf8ToBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToUtf8(b64url) {
+    const b64 = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '==='.slice((b64.length + 3) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function encodeSharePayload(solution, options = {}) {
+    if (!solution) return '';
+    const groupsMap = {};
+    if (Array.isArray(solution.selectedGroups)) {
+      solution.selectedGroups.forEach(sg => {
+        const key = sg.courseCode || sg.courseId;
+        if (key && sg.group) groupsMap[key] = sg.group;
+      });
+    }
+    const payload = {
+      v: 1,
+      r: Boolean(options.isRamadan ?? state.isRamadanTime),
+      f: options.facultyId !== undefined ? options.facultyId : (state.selectedMajorId || ''),
+      m: options.source === 'manual',
+      g: groupsMap
+    };
+    return utf8ToBase64Url(JSON.stringify(payload));
+  }
+
+  function decodeSharePayload(encoded) {
+    try {
+      if (!encoded) return null;
+      const raw = base64UrlToUtf8(encoded);
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || parsed.v !== 1 || !parsed.g || typeof parsed.g !== 'object') {
+        return null;
+      }
+      return {
+        v: 1,
+        r: Boolean(parsed.r),
+        f: typeof parsed.f === 'string' ? parsed.f : '',
+        m: Boolean(parsed.m),
+        g: stripUnsafeKeys(parsed.g)
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function shareCurrentSchedule(source = 'opt') {
+    const isAr = state.currentLang === 'ar';
+    let sol = null;
+    if (source === 'manual') {
+      sol = getManualSolution();
+    } else {
+      const activeList = getActiveSolutions();
+      sol = activeList[state.activeSolutionIndex];
+    }
+    if (!sol || !sol.sessions || sol.sessions.length === 0) {
+      showToast(isAr ? 'لا يوجد جدول محدد للمشاركة.' : 'No schedule selected to share.', 'error');
+      return null;
+    }
+
+    const encoded = encodeSharePayload(sol, { source });
+    const baseUrl = window.location.href.split('#')[0];
+    const shareUrl = `${baseUrl}#share=${encoded}`;
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+    } catch (e) {}
+
+    try {
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', `#share=${encoded}`);
+      }
+    } catch (e) {}
+
+    showToast(isAr ? TRANSLATIONS.ar.shareLinkCopied : TRANSLATIONS.en.shareLinkCopied, 'success');
+    return shareUrl;
+  }
+
+  async function restoreSharedScheduleFromHash() {
+    if (typeof window === 'undefined' || !window.location || !window.location.hash) return false;
+    if (!window.location.hash.startsWith('#share=')) return false;
+    const isAr = state.currentLang === 'ar';
+    const encoded = window.location.hash.slice('#share='.length);
+    const payload = decodeSharePayload(encoded);
+    if (!payload) {
+      showToast(isAr ? TRANSLATIONS.ar.shareLinkFailed : TRANSLATIONS.en.shareLinkFailed, 'error');
+      return false;
+    }
+
+    // Apply Ramadan mode from shared link
+    if (state.isRamadanTime !== payload.r) {
+      state.isRamadanTime = payload.r;
+      if (typeof ScheduleRenderer !== 'undefined' && typeof ScheduleRenderer.setRamadanTime === 'function') {
+        ScheduleRenderer.setRamadanTime(state.isRamadanTime);
+      }
+      updateRamadanTimeUI();
+    }
+
+    const entries = Object.entries(payload.g);
+    if (entries.length === 0) return false;
+
+    const loadedCourses = [];
+    for (const [code] of entries) {
+      const existing = state.courses.find(c => (c.code || c.id || '').toUpperCase() === code.toUpperCase());
+      if (existing) {
+        loadedCourses.push(existing);
+      } else {
+        const fetched = await addMajorCourseToWebsite('', '', encodeURIComponent(code), encodeURIComponent(payload.f || ''), '');
+        if (fetched) loadedCourses.push(fetched);
+      }
+    }
+
+    if (loadedCourses.length === 0) {
+      showToast(isAr ? TRANSLATIONS.ar.shareLinkFailed : TRANSLATIONS.en.shareLinkFailed, 'error');
+      return false;
+    }
+
+    // Apply shared group selections into Manual Builder so the exact shared timetable opens cleanly
+    state.manualSchedule = {};
+    entries.forEach(([code, groupName]) => {
+      const course = state.courses.find(c => (c.code || c.id || '').toUpperCase() === code.toUpperCase());
+      if (!course || !Array.isArray(course.groups)) return;
+      const grp = course.groups.find(g => String(g.group) === String(groupName));
+      if (!grp) return;
+      state.manualSchedule[`${course.id}:::${grp.group}`] = {
+        courseId: course.id,
+        courseCode: course.code,
+        courseName: course.name,
+        group: grp.group,
+        color: course.color,
+        sessions: grp.sessions || []
+      };
+    });
+
+    saveStateToStorage();
+    renderCoursesList();
+    renderDoctorPreferences();
+    if (payload.m) {
+      switchTab('manual');
+      renderManualMode();
+    } else {
+      applyManualToTimetableTab();
+    }
+    showToast(isAr ? TRANSLATIONS.ar.shareLinkRestored : TRANSLATIONS.en.shareLinkRestored, 'success');
+    return true;
   }
 
   /**
@@ -7184,6 +7983,7 @@ const App = (() => {
   function openGuideModal() {
     const modal = document.getElementById('guide-modal');
     if (!modal) return;
+    rememberFocusForModal();
     renderGuideModalContent();
     modal.style.setProperty('display', 'flex', 'important');
   }
@@ -7194,6 +7994,7 @@ const App = (() => {
       modal.style.setProperty('display', 'none', 'important');
     }
     try { localStorage.setItem('sched_guide_dismissed', 'true'); } catch(e) {}
+    restoreFocusAfterModal();
   }
 
   function renderGuideModalContent() {
@@ -7205,82 +8006,44 @@ const App = (() => {
     if (isAr) {
       container.innerHTML = `
         <div class="guide-steps-container">
-          <!-- Step 1 -->
           <div class="guide-step-card">
-            <div class="guide-step-badge">١</div>
+            <div class="guide-step-badge">1</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>🏛️</span>
-                <span>نسخ كود الجدول من موقع الكلية (بوابة طالب الأكاديمية)</span>
-              </div>
+              <div class="guide-step-title">اختر المواد من دليل الكلية المباشر أو استوردها</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>ادخل على موقع الأكاديمية أو كليتك <strong>(Student Portal ➔ جدول دراسي)</strong>.</li>
-                  <li>اختر الفصل الدراسي واضغط على خيار <strong>"جدول مقرر"</strong> (لعرض كافة مواعيد ومجموعات المادة).</li>
-                  <li>اختر القسم ثم اسم المادة المطلوبة (مثل <em>Applied Programming - ECE2102</em>).</li>
-                  <li>اضغط <strong>كليك يمين</strong> على جدول المواعيد واختر <strong>Inspect</strong> (أو اضغط <code>F12</code> أو <code>Ctrl+Shift+I</code>).</li>
-                  <li>في نافذة شجرة العناصر (Elements)، اضغط كليك يمين على وسم <code>&lt;table&gt;</code> أو وسم <code>&lt;html&gt;</code> بالكامل، ثم اختر <strong>Copy ➔ Copy element</strong>.</li>
+                  <li>استخدم شريط البحث في تبويب <strong>"١. المقررات والسكاشن"</strong> لإضافة المواد بالكود أو الاسم أو اسم الدكتور مباشرة.</li>
+                  <li>أو اختر الكلية والقسم والفترة لإضافة مواد دفعتك دفعة واحدة.</li>
+                  <li>إذا لم تجد كليتك، انسخ كود HTML للجدول من بوابة الطالب أو ارفع ملف PDF أو صورة للجدول.</li>
                 </ul>
                 <div class="guide-pro-tip">
-                  💡 <strong>نصيحة ذهبية:</strong> يمكنك نسخ كود الصفحة بالكامل (<code>Ctrl+A</code> ثم <code>Ctrl+C</code> من نافذة Inspect) وموقعنا سيتولى استخراج الجدول بذكاء!
+                  <strong>ملاحظة:</strong> يمكنك نسخ كود الصفحة بالكامل (<code>Ctrl+A</code> ثم <code>Ctrl+C</code> من Inspect) وسيستخرج المحلل الجدول تلقائياً.
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Step 2 -->
           <div class="guide-step-card">
-            <div class="guide-step-badge">٢</div>
+            <div class="guide-step-badge">2</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>📥</span>
-                <span>لصق وإضافة المقررات في الموقع</span>
-              </div>
+              <div class="guide-step-title">حدد أيام الإجازة والأوقات المحظورة وتفضيلات الدكاترة</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>ارجع إلى تبويب <strong>"١. المقررات والسكاشن"</strong> هنا في الموقع.</li>
-                  <li>الصق الكود المنسوخ داخل مربع النص بالضغط على <code>Ctrl + V</code>.</li>
-                  <li>اضغط الزر البنفسجي <strong>"استخراج وإضافة المقرر"</strong>.</li>
-                  <li>سيتعرف الموقع فوراً على جميع المجموعات (B إلى L)، ودكاترة المحاضرات بلقب <code>د.</code> والمعامل!</li>
-                  <li>كرر نفس الخطوة لباقي المواد التي تنوي تسجيلها هذا الترم.</li>
+                  <li>انتقل إلى تبويب <strong>"٢. اختيار الدكاترة والأهداف"</strong> لاختيار أيام الإجازة وحظر الفترات غير المناسبة من الشبكة.</li>
+                  <li>اضغط "مفضل" لتقديم دكتور، أو اضغط 3 مرات سريعاً لتثبيته كإجباري، أو اختر "تجنب" لاستبعاده تماماً.</li>
                 </ul>
               </div>
             </div>
           </div>
 
-          <!-- Step 3 -->
           <div class="guide-step-card">
-            <div class="guide-step-badge">٣</div>
+            <div class="guide-step-badge">3</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>👨‍🏫</span>
-                <span>تحديد مواعيد التمرين وتفضيلات الدكاترة</span>
-              </div>
+              <div class="guide-step-title">استعرض الجداول الخالية من التعارض وصدّر جدولك</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>انتقل لتبويب <strong>"٢. اختيار الدكاترة والأهداف"</strong>.</li>
-                  <li><strong>حظر الأوقات غير المناسبة:</strong> اضغط واسحب على شبكة الـ 16 فترة لحظر أي وقت (مثل تدريب السبت 8:30 صباحاً أو مواعيد المواصلات). الموقع يضمن 100% عدم وضع أي حصة فيها!</li>
-                  <li><strong>ترتيب الدكاترة:</strong> يظهر دكاترة المحاضرات في البداية مرتبين أبجدياً ومميزين بعلامة <code>🎓 دكتور</code>. اضغط <strong>⭐ مفضل</strong> للدكتور الأفضل لديك، أو <strong>🚫 تجنب</strong> لمن لا ترغب به.</li>
-                  <li><strong>أيام الإجازة:</strong> اختر يوماً ترغب بجعله إجازة بالكامل (مثل الثلاثاء) وسيقوم المحسن بضغط جدولك بأقل فترات فراغ.</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          <!-- Step 4 -->
-          <div class="guide-step-card">
-            <div class="guide-step-badge">٤</div>
-            <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>⚡</span>
-                <span>توليد واختيار أفضل جدول وتصديره</span>
-              </div>
-              <div class="guide-step-desc">
-                <ul>
-                  <li>اضغط الزر الرئيسي <strong>"⚡ توليد أفضل الجداول"</strong>.</li>
-                  <li>تصفح الخيارات المقترحة بدون أي تعارض (مثل <strong>جدول #5: ⚡ بدون فترات فراغ • 4 أيام نزول</strong>).</li>
-                  <li>راجع جدولك الأسبوعي مع ألوان المواد وأسماء القاعات والدكاترة واستراحات القهوة (<code>☕</code>).</li>
-                  <li>صدّر جدولك كصورة <strong>PNG</strong> عالية الجودة لهاتفك، أو تقويم جوجل <strong>Google Calendar (.ics)</strong>، أو اطبعه مباشرة ليوم التسجيل!</li>
+                  <li>اضغط الزر الرئيسي <strong>"توليد أفضل الجداول"</strong> وتصفح النتائج بأسهم الكيبورد أو القائمة.</li>
+                  <li>صفّ الجداول حسب أقصى عدد أيام أو فترات فراغ، ثم صدّر جدولك بصيغة PNG أو TXT أو Calendar (.ics) أو اطبعه.</li>
                 </ul>
               </div>
             </div>
@@ -7290,82 +8053,44 @@ const App = (() => {
     } else {
       container.innerHTML = `
         <div class="guide-steps-container">
-          <!-- Step 1 -->
           <div class="guide-step-card">
             <div class="guide-step-badge">1</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>🏛️</span>
-                <span>Copy Schedule HTML from College Portal</span>
-              </div>
+              <div class="guide-step-title">Select Subjects from the Live Catalog or Portal HTML</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>Log in to your university portal (e.g. <strong>AASTMT Student Portal ➔ Schedule</strong>).</li>
-                  <li>Select your term and choose <strong>"Course Schedule (جدول مقرر)"</strong> to view all class groups.</li>
-                  <li>Select your Department and Subject (e.g. <em>Applied Programming - ECE2102</em>).</li>
-                  <li><strong>Right-click</strong> on the schedule table and select <strong>Inspect</strong> (or press <code>F12</code> / <code>Ctrl+Shift+I</code>).</li>
-                  <li>In the Elements DOM tree, right-click the <code>&lt;table&gt;</code> or the root <code>&lt;html&gt;</code> tag ➔ choose <strong>Copy ➔ Copy element</strong>.</li>
+                  <li>Use the global search bar in <strong>1. Select Subjects</strong> to add courses by code, title, or professor name.</li>
+                  <li>Or select your Faculty, Department, and Term to load your cohort subjects together.</li>
+                  <li>If your faculty is not listed, switch to Paste HTML, Upload PDF, or Upload Photo.</li>
                 </ul>
                 <div class="guide-pro-tip">
-                  💡 <strong>Pro Tip:</strong> You can copy the entire page HTML code (<code>Ctrl+A</code> then <code>Ctrl+C</code> in DevTools) and our smart parser will detect the schedule automatically!
+                  <strong>Tip:</strong> In Paste HTML mode, you can copy the entire portal page HTML (<code>Ctrl+A</code> then <code>Ctrl+C</code> in DevTools) and the parser extracts the schedule table.
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Step 2 -->
           <div class="guide-step-card">
             <div class="guide-step-badge">2</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>📥</span>
-                <span>Paste & Add Courses into the Optimizer</span>
-              </div>
+              <div class="guide-step-title">Set Free Days, Blocked Slots, and Professor Rankings</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>Return to Tab <strong>"1. Add Courses"</strong> here in the optimizer.</li>
-                  <li>Paste the copied HTML into the text box using <code>Ctrl + V</code>.</li>
-                  <li>Click the purple <strong>"Parse & Add Course"</strong> button.</li>
-                  <li>The app extracts all groups (B to L), lecture doctors with <code>Dr.</code> title, labs, and time periods!</li>
-                  <li>Repeat for the other courses you want to register this semester.</li>
+                  <li>Open <strong>2. Professors &amp; Free Days</strong> to mark preferred days off and click blocked periods on the 6-period grid.</li>
+                  <li>Mark Favorite to prioritize a professor, triple-click Favorite to mandate them across results, or choose Avoid to exclude them.</li>
                 </ul>
               </div>
             </div>
           </div>
 
-          <!-- Step 3 -->
           <div class="guide-step-card">
             <div class="guide-step-badge">3</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>👨‍🏫</span>
-                <span>Set Busy Hours & Doctor Preferences</span>
-              </div>
+              <div class="guide-step-title">Generate, Filter, and Export Your Timetable</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>Switch to Tab <strong>"2. Doctor & Goals"</strong>.</li>
-                  <li><strong>Block Busy Times:</strong> Click or drag across the 16-period weekly grid to prohibit slots (e.g. sports training on Saturday 8:30 AM or commutes). Zero classes will ever be placed there!</li>
-                  <li><strong>Rank Doctors:</strong> Lecture professors are highlighted in alphabetical order at the top with a <code>🎓 Doctor</code> badge. Click <strong>⭐ Favorite</strong> for preferred professors or <strong>🚫 Avoid</strong> to skip unwanted instructors.</li>
-                  <li><strong>Days Off:</strong> Select a target free day (e.g. Tuesday off) and set your gap minimization priority slider.</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          <!-- Step 4 -->
-          <div class="guide-step-card">
-            <div class="guide-step-badge">4</div>
-            <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>⚡</span>
-                <span>Generate & Export Your Ideal Timetable</span>
-              </div>
-              <div class="guide-step-desc">
-                <ul>
-                  <li>Click the primary button <strong>"⚡ Find Best Schedules"</strong>.</li>
-                  <li>Browse clash-free options in the top carousel (e.g. <strong>Option #5: ⚡ 0 Gaps • 4 Days</strong>).</li>
-                  <li>Inspect your weekly calendar with doctor names, period times, and coffee-break gap indicators (<code>☕</code>).</li>
-                  <li>Export as <strong>PNG image</strong> for your phone, <strong>Google Calendar (.ics)</strong>, or <strong>Print</strong> for registration!</li>
+                  <li>Click the primary <strong>Find Best Schedules</strong> button and browse clash-free options using the carousel or Left/Right arrow keys.</li>
+                  <li>Filter by maximum campus days, gap periods, or daily class load, then export as PNG, TXT, Calendar (.ics), or Print.</li>
                 </ul>
               </div>
             </div>
@@ -7469,7 +8194,13 @@ const App = (() => {
     getDiscoveredMajorCourses: () => state.discoveredMajorCourses,
     getCourses: () => state.courses,
     toggleRamadanTime,
-    isRamadanTime: () => state.isRamadanTime
+    isRamadanTime: () => state.isRamadanTime,
+    shareCurrentSchedule,
+    encodeSharePayload,
+    decodeSharePayload,
+    escapeHtml,
+    normalizeSearchText,
+    validateImportedCourses
   };
 
   return window.App;

@@ -13,6 +13,60 @@ const ScheduleRenderer = (() => {
     { key: 'Wednesday', en: 'Wednesday', ar: 'الأربعاء' },
     { key: 'Thursday', en: 'Thursday', ar: 'الخميس' }
   ];
+  const FRIDAY_DAY = { key: 'Friday', en: 'Friday', ar: 'الجمعة' };
+
+  /**
+   * Escapes HTML special characters to prevent DOM XSS.
+   */
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Determines whether a hex or rgb() color is light enough to require dark ink (#0B141A) for WCAG AA contrast.
+   */
+  function isLightHexColor(color) {
+    if (!color || typeof color !== 'string') return true;
+    let r = 84, g = 167, b = 226;
+    const c = color.trim();
+    const hexMatch = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (hexMatch) {
+      let h = hexMatch[1];
+      if (h.length === 3) h = h.split('').map(x => x + x).join('');
+      const num = parseInt(h, 16);
+      r = (num >> 16) & 255;
+      g = (num >> 8) & 255;
+      b = num & 255;
+    } else {
+      const rgbMatch = c.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (rgbMatch) {
+        r = parseInt(rgbMatch[1], 10);
+        g = parseInt(rgbMatch[2], 10);
+        b = parseInt(rgbMatch[3], 10);
+      } else if (c.startsWith('var(')) {
+        return true;
+      }
+    }
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.42;
+  }
+
+  /**
+   * Validates CSS color values (hex, rgb/rgba, hsl/hsla, or simple CSS var token) to prevent style injection.
+   */
+  function sanitizeColor(color, fallback = 'var(--info)') {
+    if (!color || typeof color !== 'string') return fallback;
+    const c = color.trim();
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c)) return c;
+    if (/^(?:rgb|rgba|hsl|hsla)\(\s*[0-9.,%\s\/]+\)$/i.test(c)) return c;
+    if (/^var\(--[a-z0-9\-]+\)$/i.test(c)) return c;
+    return fallback;
+  }
 
   // Egyptian/AASTMT university period times: Standard (8:30 AM, 2h periods) vs Ramadan Time (9:00 AM, 1h periods)
   const STANDARD_PERIOD_TIMES = {
@@ -63,6 +117,43 @@ const ScheduleRenderer = (() => {
     { num: 6, nameEn: 'Period 6', nameAr: 'الفترة 6', time: '02:00 - 03:00', startSlot: 11, endSlot: 12 }
   ];
 
+  // Extended slots 13-16 (Periods 7-8) used dynamically only when loaded sessions require them
+  const EXTENDED_STANDARD_TIMES = {
+    ...STANDARD_PERIOD_TIMES,
+    13: '20:30 - 21:30',
+    14: '21:30 - 22:30',
+    15: '22:30 - 23:30',
+    16: '23:30 - 00:30'
+  };
+
+  const EXTENDED_RAMADAN_TIMES = {
+    ...RAMADAN_PERIOD_TIMES,
+    13: '15:00 - 15:30',
+    14: '15:30 - 16:00',
+    15: '16:00 - 16:30',
+    16: '16:30 - 17:00'
+  };
+
+  const EXTENDED_STANDARD_BLOCKS = [
+    ...STANDARD_PERIOD_BLOCKS,
+    { num: 7, nameEn: 'Period 7', nameAr: 'الفترة 7', time: '08:30 - 10:30 PM', startSlot: 13, endSlot: 14 },
+    { num: 8, nameEn: 'Period 8', nameAr: 'الفترة 8', time: '10:30 - 12:30 AM', startSlot: 15, endSlot: 16 }
+  ];
+
+  const EXTENDED_RAMADAN_BLOCKS = [
+    ...RAMADAN_PERIOD_BLOCKS,
+    { num: 7, nameEn: 'Period 7', nameAr: 'الفترة 7', time: '03:00 - 04:00 PM', startSlot: 13, endSlot: 14 },
+    { num: 8, nameEn: 'Period 8', nameAr: 'الفترة 8', time: '04:00 - 05:00 PM', startSlot: 15, endSlot: 16 }
+  ];
+
+  function getExtendedPeriodTimes(useRamadan = ramadanTimeEnabled) {
+    return useRamadan ? EXTENDED_RAMADAN_TIMES : EXTENDED_STANDARD_TIMES;
+  }
+
+  function getExtendedPeriodBlocks(useRamadan = ramadanTimeEnabled) {
+    return useRamadan ? EXTENDED_RAMADAN_BLOCKS : EXTENDED_STANDARD_BLOCKS;
+  }
+
   const PERIOD_TIMES = { ...STANDARD_PERIOD_TIMES };
   const PERIOD_BLOCKS = STANDARD_PERIOD_BLOCKS.map(b => ({ ...b }));
   let ramadanTimeEnabled = false;
@@ -105,13 +196,14 @@ const ScheduleRenderer = (() => {
   }
 
   /**
-   * Helper to format time range for slot interval
+   * Helper to format time range for slot interval (supports slots 1-16)
    */
   function formatSlotTimeRange(startSlot, endSlot) {
     const s1 = parseInt(startSlot, 10);
     const s2 = parseInt(endSlot, 10);
-    const t1 = (PERIOD_TIMES[s1] || '').split(' - ')[0] || `Slot ${s1}`;
-    const t2 = (PERIOD_TIMES[s2] || '').split(' - ')[1] || (PERIOD_TIMES[s1] || '').split(' - ')[1] || `Slot ${s2}`;
+    const times = getExtendedPeriodTimes(ramadanTimeEnabled);
+    const t1 = (times[s1] || '').split(' - ')[0] || `Slot ${s1}`;
+    const t2 = (times[s2] || '').split(' - ')[1] || (times[s1] || '').split(' - ')[1] || `Slot ${s2}`;
     return `${t1} - ${t2}`;
   }
 
@@ -171,17 +263,24 @@ const ScheduleRenderer = (() => {
   }
 
   /**
-   * Normalizes doctor name by removing honorific titles and extra spaces
+   * Normalizes doctor name by removing honorific titles, Arabic diacritics/tatweel, and normalizing Arabic variants.
    */
   function normalizeDoctorName(doc) {
     if (!doc || typeof doc !== 'string') return '';
     const clean = doc.trim();
-    if (!clean || clean === 'Not Specified' || clean === 'غير محدد') return '';
+    if (!clean || /^(not specified|غير محدد|unspecified|دكتور غير محدد)$/i.test(clean)) return '';
     return clean
-      .replace(/^(د\.|د\/|د\s+|dr\.|dr\s+|doctor\s+|prof\.|أ\.د\.?)\s*/i, '')
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/ـ/g, '')
+      .replace(/^(?:(?:prof\.?|dr\.?|doctor|eng\.?|أ\.م\.د\.?|أ\.د\.?|ا\.د\.?|د\.|د\/|م\.|م\/)\s*)+/i, '')
+      .replace(/^(?:د|م)\s+/i, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/[.,/\\()\-:;_]/g, ' ')
       .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase();
+      .trim();
   }
 
   /**
@@ -221,10 +320,11 @@ const ScheduleRenderer = (() => {
         const isLect2 = isLectureSession(s2);
         const sameCourse = (s1.courseId && s2.courseId && s1.courseId === s2.courseId) ||
                            (s1.courseCode && s2.courseCode && s1.courseCode === s2.courseCode);
+        const sameDay = s1.day === s2.day;
         const sameDoc = isSameDoctor(s1.instructor, s2.instructor);
         const timeOverlap = (s1.startSlot <= s2.endSlot && s1.endSlot >= s2.startSlot);
 
-        if (isLect2 && sameCourse && sameDoc && timeOverlap) {
+        if (isLect2 && sameDay && sameCourse && sameDoc && timeOverlap) {
           matchingIndices.push(j);
         }
       }
@@ -277,11 +377,17 @@ const ScheduleRenderer = (() => {
     return result;
   }
 
+  const cleanCourseNameCache = new Map();
+
   /**
-   * Cleans course title by stripping redundant course codes, brackets, and prefixes/suffixes
+   * Cleans course title by stripping redundant course codes, brackets, and prefixes/suffixes (cached)
    */
   function getCleanCourseName(courseName, courseCode) {
     if (!courseName) return courseCode || '';
+    const cacheKey = `${courseName}|||${courseCode || ''}`;
+    if (cleanCourseNameCache.has(cacheKey)) {
+      return cleanCourseNameCache.get(cacheKey);
+    }
     let name = String(courseName).trim();
     if (!name) return courseCode || '';
     if (courseCode) {
@@ -295,7 +401,10 @@ const ScheduleRenderer = (() => {
         .replace(/\s*[-–—:]\s*$/, '')
         .trim();
     }
-    return name || courseName;
+    const result = name || courseName;
+    if (cleanCourseNameCache.size > 500) cleanCourseNameCache.clear();
+    cleanCourseNameCache.set(cacheKey, result);
+    return result;
   }
 
   /**
@@ -332,6 +441,7 @@ const ScheduleRenderer = (() => {
     const p4Label = ramadanTimeEnabled ? 'P4 (12:00)' : 'P4 (14:30)';
     return `
       <div class="product-preview-frame" aria-hidden="true">
+        <div class="product-preview-caption">${isArEmpty ? 'مثال توضيحي لشكل الجدول' : 'Example layout preview'}</div>
         <div class="product-preview-grid">
           <div class="product-preview-cell is-header">${isArEmpty ? 'اليوم' : 'Day'}</div>
           <div class="product-preview-cell is-header">${p1Label}</div>
@@ -339,15 +449,15 @@ const ScheduleRenderer = (() => {
           <div class="product-preview-cell is-header">${p3Label}</div>
           <div class="product-preview-cell is-header">${p4Label}</div>
           <div class="product-preview-cell is-header">${isArEmpty ? 'السبت' : 'Sat'}</div>
-          <div class="product-preview-cell is-session-blue">ECE2102 • Group B</div>
-          <div class="product-preview-cell is-session-emerald">BA102 • Group A</div>
-          <div class="product-preview-cell">—</div>
-          <div class="product-preview-cell">—</div>
+          <div class="product-preview-cell is-session-blue">${isArEmpty ? 'ECE2102 • مجموعة B' : 'ECE2102 • Group B'}</div>
+          <div class="product-preview-cell is-session-emerald">${isArEmpty ? 'BA102 • مجموعة A' : 'BA102 • Group A'}</div>
+          <div class="product-preview-cell">-</div>
+          <div class="product-preview-cell">-</div>
           <div class="product-preview-cell is-header">${isArEmpty ? 'الاثنين' : 'Mon'}</div>
-          <div class="product-preview-cell">—</div>
-          <div class="product-preview-cell is-session-indigo">CC214 • Group C</div>
-          <div class="product-preview-cell is-session-blue">ECE2102 Lab</div>
-          <div class="product-preview-cell">—</div>
+          <div class="product-preview-cell">-</div>
+          <div class="product-preview-cell is-session-indigo">${isArEmpty ? 'CC214 • مجموعة C' : 'CC214 • Group C'}</div>
+          <div class="product-preview-cell is-session-blue">${isArEmpty ? 'معمل ECE2102' : 'ECE2102 Lab'}</div>
+          <div class="product-preview-cell">-</div>
         </div>
       </div>
     `;
@@ -387,7 +497,7 @@ const ScheduleRenderer = (() => {
     const isMultiCourse = (cid) => (courseGroupCounts[cid] || 0) > 1;
 
     function getRedErrorTriangleSvg(customTitle) {
-      const title = customTitle || (isAr ? 'تم اختيار أكثر من مجموعة لنفس المقرر' : 'Multiple groups selected for this subject');
+      const title = escapeHtml(customTitle || (isAr ? 'تم اختيار أكثر من مجموعة لنفس المقرر' : 'Multiple groups selected for this subject'));
       return `<span class="red-error-triangle-icon" title="${title}">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="#EF4444" stroke="#EF4444" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -2px; margin-inline: 2px;">
           <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" fill="#EF4444"></path>
@@ -397,9 +507,18 @@ const ScheduleRenderer = (() => {
       </span>`;
     }
 
+    // Group blocked times first so we can check whether Friday / Periods 7-8 are needed
+    const allBlockedTimes = (solution.blockedTimes && solution.blockedTimes.length > 0)
+      ? solution.blockedTimes
+      : customBlockedTimes;
+
+    const hasFriday = solution.sessions.some(s => s && s.day === 'Friday') ||
+      allBlockedTimes.some(b => b && b.day === 'Friday');
+    const activeDaysList = hasFriday ? [...DAYS, FRIDAY_DAY] : DAYS;
+
     // Group sessions by day
     const sessionsByDay = {};
-    DAYS.forEach(d => { sessionsByDay[d.key] = []; });
+    activeDaysList.forEach(d => { sessionsByDay[d.key] = []; });
     solution.sessions.forEach(s => {
       if (sessionsByDay[s.day]) {
         sessionsByDay[s.day].push(s);
@@ -407,17 +526,12 @@ const ScheduleRenderer = (() => {
     });
 
     // Merge overlapping lectures of the same subject & doctor for each day
-    DAYS.forEach(d => {
+    activeDaysList.forEach(d => {
       sessionsByDay[d.key] = mergeSameDoctorLectures(sessionsByDay[d.key]);
     });
 
-    // Group blocked times by day
-    const allBlockedTimes = (solution.blockedTimes && solution.blockedTimes.length > 0)
-      ? solution.blockedTimes
-      : customBlockedTimes;
-
     const blockedByDay = {};
-    DAYS.forEach(d => { blockedByDay[d.key] = []; });
+    activeDaysList.forEach(d => { blockedByDay[d.key] = []; });
     allBlockedTimes.forEach(b => {
       const s1 = parseInt(b.startSlot || b.slot, 10);
       const s2 = parseInt(b.endSlot || b.slot, 10);
@@ -430,22 +544,26 @@ const ScheduleRenderer = (() => {
       }
     });
 
-    // Detect max slot used to optimize column display (default min 12, max 16)
+    // Detect max slot used (default 6 periods / 12 slots; expand to 7 or 8 ONLY when sessions/blocked use slots 13-16)
     let maxSlotUsed = 12;
     solution.sessions.forEach(s => {
-      if (s.endSlot > maxSlotUsed) maxSlotUsed = s.endSlot;
+      const es = parseInt(s.endSlot, 10);
+      if (es > maxSlotUsed) maxSlotUsed = es;
     });
     allBlockedTimes.forEach(b => {
       const s2 = parseInt(b.endSlot || b.slot, 10);
       if (s2 > maxSlotUsed) maxSlotUsed = s2;
     });
     maxSlotUsed = Math.min(16, Math.max(12, maxSlotUsed));
+    const TOTAL_PERIODS = Math.ceil(maxSlotUsed / 2);
+    const activePeriodBlocks = getExtendedPeriodBlocks(ramadanTimeEnabled).slice(0, TOTAL_PERIODS);
+    const extendedTimes = getExtendedPeriodTimes(ramadanTimeEnabled);
 
     // ==========================================
     // 1. BUILD DAILY AGENDA CARDS (MOBILE OPTIMIZED)
     // ==========================================
     let agendaHtml = `<div class="agenda-cards-container">`;
-    DAYS.forEach(dayObj => {
+    activeDaysList.forEach(dayObj => {
       const dayKey = dayObj.key;
       const dayLabel = isAr ? dayObj.ar : dayObj.en;
       const daySessions = sessionsByDay[dayKey] || [];
@@ -457,8 +575,8 @@ const ScheduleRenderer = (() => {
           <div class="agenda-day-card is-off-day">
             <div class="agenda-day-header">
               <span class="agenda-day-name">${dayLabel}</span>
-              <span class="agenda-day-badge" style="background: rgba(16, 185, 129, 0.15); color: #34D399; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 0.78rem;">
-                🏖️ ${isAr ? 'يوم إجازة كامل (Day Off)' : 'Full Day Off'}
+              <span class="agenda-day-badge">
+                ${isAr ? 'يوم إجازة كامل (Day Off)' : 'Full Day Off'}
               </span>
             </div>
           </div>
@@ -476,10 +594,10 @@ const ScheduleRenderer = (() => {
         <div class="agenda-day-card">
           <div class="agenda-day-header">
             <div class="agenda-day-name">
-              <span>📅</span> <span>${dayLabel}</span>
+              <span>${dayLabel}</span>
             </div>
             <div class="agenda-day-meta">
-              ${sortedSessions.length > 0 ? `<span>${sortedSessions.length} ${isAr ? 'حصص' : 'Classes'} • ${timeSpanText}</span>` : ''}
+              ${sortedSessions.length > 0 ? `<span>${sortedSessions.length} ${isAr ? (sortedSessions.length === 1 ? 'حصة' : 'حصص') : (sortedSessions.length === 1 ? 'Class' : 'Classes')} • ${escapeHtml(timeSpanText)}</span>` : ''}
             </div>
           </div>
           <div class="agenda-day-body">
@@ -490,8 +608,7 @@ const ScheduleRenderer = (() => {
         const bTime = formatSlotTimeRange(b.startSlot, b.endSlot);
         agendaHtml += `
           <div class="agenda-blocked-badge">
-            <span>🚫</span>
-            <span>${b.label} (${bTime})</span>
+            <span>${isAr ? 'محظور:' : 'Blocked:'} ${escapeHtml(b.label)} (${escapeHtml(bTime)})</span>
           </div>
         `;
       });
@@ -501,12 +618,12 @@ const ScheduleRenderer = (() => {
       sortedSessions.forEach(s => {
         if (lastEnd > 0 && s.startSlot > lastEnd + 1) {
           const gapCount = s.startSlot - lastEnd - 1;
-          const gapFromTime = (PERIOD_TIMES[lastEnd] || '').split(' - ')[1] || '';
-          const gapToTime = (PERIOD_TIMES[s.startSlot] || '').split(' - ')[0] || '';
+          const gapPeriods = Math.ceil(gapCount / 2);
+          const gapFromTime = (extendedTimes[lastEnd] || '').split(' - ')[1] || '';
+          const gapToTime = (extendedTimes[s.startSlot] || '').split(' - ')[0] || '';
           agendaHtml += `
             <div class="agenda-gap-badge">
-              <span>☕</span>
-              <span>${isAr ? `بريك / فترة فراغ: ${gapCount} فترات (${gapFromTime} إلى ${gapToTime})` : `Break: ${gapCount} gap period(s) (${gapFromTime} - ${gapToTime})`}</span>
+              <span>${isAr ? `استراحة: ${gapPeriods} ${gapPeriods === 1 ? 'فترة فراغ' : 'فترات فراغ'} (${gapFromTime} إلى ${gapToTime})` : `Break: ${gapPeriods} gap ${gapPeriods === 1 ? 'period' : 'periods'} (${gapFromTime} - ${gapToTime})`}</span>
             </div>
           `;
         }
@@ -514,42 +631,56 @@ const ScheduleRenderer = (() => {
 
         const timeRange = formatSlotTimeRange(s.startSlot, s.endSlot);
         const typeClass = s.type === 'Lab.' ? 'type-lab' : (s.type === 'Sec.' ? 'type-sec' : 'type-lect');
-        const typeLabel = isAr ? (s.type === 'Lab.' ? 'معمل' : (s.type === 'Sec.' ? 'سكشن' : 'محاضرة')) : s.type;
+        const typeLabel = isAr ? (s.type === 'Lab.' ? 'معمل' : (s.type === 'Sec.' ? 'سكشن' : 'محاضرة')) : (s.type || 'Lect.');
         const isMulti = isMultiCourse(s.courseId);
         const isClashing = sortedSessions.some(other =>
           other !== s &&
           (other.courseId !== s.courseId || other.group !== s.group) &&
           s.startSlot <= other.endSlot && s.endSlot >= other.startSlot
         );
+        const safeColor = sanitizeColor(s.color, 'var(--info)');
+        const safeCourseName = escapeHtml(s.courseName || s.courseCode || '');
+        const safeCourseCode = escapeHtml(s.courseCode || '');
+        const safeCourseId = escapeHtml(s.courseId || '');
+        const safeGroup = escapeHtml(s.group || '');
+        const safeInstructor = escapeHtml(s.instructor || '');
+        const safeRoom = escapeHtml(s.room || '');
+        const safeTypeLabel = escapeHtml(typeLabel);
 
         agendaHtml += `
-          <div class="agenda-session-card ${isClashing ? 'is-clashing-session' : (s.isMergedLecture ? 'is-merged-lecture' : '')}" style="border-inline-start: 4px solid ${s.isMergedLecture ? '#F59E0B' : (s.color || '#3B82F6')};">
+          <div class="agenda-session-card ${isClashing ? 'is-clashing-session' : (s.isMergedLecture ? 'is-merged-lecture' : '')}" style="--session-accent: ${s.isMergedLecture ? 'var(--warning)' : safeColor};">
             <div class="agenda-session-top">
-              <div class="agenda-session-code" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <span style="color: ${s.color || 'var(--text-primary)'}; font-weight: 800;">${s.courseName}</span>
-                ${s.courseCode && s.courseCode !== s.courseName ? `<span style="font-size: 0.8rem; color: var(--text-muted);">(${s.courseCode})</span>` : ''}
+              <div class="agenda-session-code">
+                <span class="course-color-dot" style="background: ${safeColor};" aria-hidden="true"></span>
+                <span>${safeCourseName}</span>
+                ${s.courseCode && s.courseCode !== s.courseName ? `<span class="course-code-badge">${safeCourseCode}</span>` : ''}
                 ${isMulti ? getRedErrorTriangleSvg(isAr ? 'تم اختيار أكثر من مجموعة لهذه المادة' : 'Multiple groups selected for this subject') : ''}
-                ${isClashing ? `<span class="agenda-clash-tag">⚠️ ${isAr ? 'تعارض' : 'CLASH'}</span>` : ''}
-                ${s.isMergedLecture && !isClashing ? `<span class="agenda-clash-tag is-warning">⚠️ ${isAr ? 'محاضرة مشتركة' : 'Combined Lecture'}</span>` : ''}
+                ${isClashing ? `<span class="agenda-clash-tag">${isAr ? 'تعارض' : 'CLASH'}</span>` : ''}
+                ${s.isMergedLecture && !isClashing ? `<span class="agenda-clash-tag is-warning">${isAr ? 'محاضرة مشتركة' : 'Combined Lecture'}</span>` : ''}
               </div>
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <span class="session-badge ${typeClass}">${typeLabel}</span>
+              <div class="section-bar-actions">
+                <span class="session-badge ${typeClass}">${safeTypeLabel}</span>
                 ${canDeselect ? (
                   s.isMergedLecture && s.groups && s.groups.length > 1 ? `
-                    <div style="display: flex; align-items: center; gap: 4px;">
-                      ${s.groups.map(grpName => `
-                        <button class="agenda-deselect-btn" 
-                                title="${isAr ? `إلغاء اختيار مجموعة ${grpName}` : `Deselect Group ${grpName}`}"
-                                onclick="App.deselectManualGroupFromTimetable('${s.courseId}', '${grpName}', event)">
-                          ✕ ${grpName}
+                    <div class="section-bar-actions">
+                      ${s.groups.map(grpName => {
+                        const safeGrp = escapeHtml(grpName);
+                        return `
+                        <button type="button" class="agenda-deselect-btn"
+                                data-deselect-course="${safeCourseId}"
+                                data-deselect-group="${safeGrp}"
+                                title="${isAr ? `إلغاء اختيار مجموعة ${safeGrp}` : `Deselect Group ${safeGrp}`}">
+                          &times; ${safeGrp}
                         </button>
-                      `).join('')}
+                      `;
+                      }).join('')}
                     </div>
                   ` : `
-                    <button class="agenda-deselect-btn" 
-                            title="${isAr ? `إلغاء اختيار مجموعة ${s.group}` : `Deselect Group ${s.group}`}"
-                            onclick="App.deselectManualGroupFromTimetable('${s.courseId}', '${s.group}', event)">
-                      ✕ ${isAr ? 'إلغاء' : 'Deselect'}
+                    <button type="button" class="agenda-deselect-btn"
+                            data-deselect-course="${safeCourseId}"
+                            data-deselect-group="${safeGroup}"
+                            title="${isAr ? `إلغاء اختيار مجموعة ${safeGroup}` : `Deselect Group ${safeGroup}`}">
+                      &times; ${isAr ? 'إلغاء' : 'Deselect'}
                     </button>
                   `
                 ) : ''}
@@ -557,17 +688,18 @@ const ScheduleRenderer = (() => {
             </div>
             <div class="agenda-session-info">
               <span class="agenda-info-pill">
-                <strong>Group ${s.group}</strong>
+                <strong>Group ${safeGroup}</strong>
               </span>
-              <span class="agenda-info-pill">
-                ⏰ ${timeRange} (P${s.startSlot}${s.endSlot !== s.startSlot ? `-P${s.endSlot}` : ''})
+              <span class="agenda-info-pill mono-num">
+                ${escapeHtml(timeRange)} (P${escapeHtml(s.startSlot)}${s.endSlot !== s.startSlot ? `-P${escapeHtml(s.endSlot)}` : ''})
               </span>
+              ${safeRoom ? `<span class="agenda-info-pill session-room">${isAr ? 'القاعة:' : 'Room:'} ${safeRoom}</span>` : ''}
               ${s.instructor && sessionHasInstructor(s) ? `
                 <span class="agenda-info-pill">
-                  🎓 <strong>${s.instructor}</strong>
-                  ${s.doctorPref === 'avoid' ? `<span class="session-pref-badge badge-avoid">🚫 ${isAr ? 'مستبعد' : 'Avoided'}</span>` : ''}
-                  ${s.doctorPref === 'mandate' ? `<span class="session-pref-badge badge-mandate">🌟🔒 ${isAr ? 'إجباري' : 'Mandated'}</span>` : ''}
-                  ${s.doctorPref === 'love' ? `<span class="session-pref-badge badge-prefer">⭐ ${isAr ? 'مفضل' : 'Preferred'}</span>` : ''}
+                  <strong>${safeInstructor}</strong>
+                  ${s.doctorPref === 'avoid' ? `<span class="session-pref-badge badge-avoid">${isAr ? 'مستبعد' : 'Avoided'}</span>` : ''}
+                  ${s.doctorPref === 'mandate' ? `<span class="session-pref-badge badge-mandate">${isAr ? 'إجباري' : 'Mandated'}</span>` : ''}
+                  ${s.doctorPref === 'love' ? `<span class="session-pref-badge badge-prefer">${isAr ? 'مفضل' : 'Preferred'}</span>` : ''}
                 </span>
               ` : ''}
             </div>
@@ -583,25 +715,26 @@ const ScheduleRenderer = (() => {
     agendaHtml += `</div>`;
 
     // ==========================================
-    // 2. BUILD 6-PERIOD TIMETABLE GRID
+    // 2. BUILD PERIOD TIMETABLE GRID (6 periods default, dynamically expands to 7-8)
     // ==========================================
-    const TOTAL_PERIODS = 6;
-    const spanTextEn = ramadanTimeEnabled ? '9:00 AM - 3:00 PM • Ramadan Time (1h)' : '8:30 AM - 8:30 PM';
-    const spanTextAr = ramadanTimeEnabled ? '9:00 ص - 3:00 م • توقيت رمضان (ساعة)' : '8:30 ص - 8:30 م';
+    const endLabelEn = TOTAL_PERIODS > 6 ? (ramadanTimeEnabled ? '5:00 PM' : '12:30 AM') : (ramadanTimeEnabled ? '3:00 PM' : '8:30 PM');
+    const endLabelAr = TOTAL_PERIODS > 6 ? (ramadanTimeEnabled ? '5:00 م' : '12:30 ص') : (ramadanTimeEnabled ? '3:00 م' : '8:30 م');
+    const spanTextEn = ramadanTimeEnabled ? `9:00 AM - ${endLabelEn} • Ramadan Time (1h)` : `8:30 AM - ${endLabelEn}`;
+    const spanTextAr = ramadanTimeEnabled ? `9:00 ص - ${endLabelAr} • توقيت رمضان (ساعة)` : `8:30 ص - ${endLabelAr}`;
     let gridHtml = `
       <div class="timetable-wrapper">
-        <div class="mobile-scroll-hint" style="margin: 8px 10px;">
-          <span>👈</span> <span>${isAr ? `اسحب أفقياً لتصفح جميع الفترات (${spanTextAr})` : `Swipe horizontally to view all periods (${spanTextEn})`}</span> <span>👉</span>
+        <div class="mobile-scroll-hint">
+          <span>${isAr ? `اسحب أفقياً لتصفح جميع الفترات (${spanTextAr})` : `Swipe horizontally to view all periods (${spanTextEn})`}</span>
         </div>
-        <div class="timetable-grid" style="grid-template-columns: minmax(85px, 110px) repeat(${TOTAL_PERIODS}, minmax(130px, 1fr));">
+        <div class="timetable-grid" style="grid-template-columns: minmax(90px, 114px) repeat(${TOTAL_PERIODS}, minmax(134px, 1fr));">
           <!-- Header Corner -->
           <div class="grid-header-corner">
             <span>${isAr ? 'اليوم / الفترة' : 'Day / Period'}</span>
           </div>
     `;
 
-    // 6 Period Block Headers (8:30 AM to 8:30 PM, each 2 hours long)
-    PERIOD_BLOCKS.forEach(pb => {
+    // Period Block Headers
+    activePeriodBlocks.forEach(pb => {
       gridHtml += `
         <div class="grid-slot-header period-start period-block-header">
           <div class="slot-num">${pb.num}</div>
@@ -629,8 +762,8 @@ const ScheduleRenderer = (() => {
       return { startPeriod: p1, endPeriod: p2 };
     };
 
-    // Day Rows (Saturday to Thursday - NO Friday)
-    DAYS.forEach(dayObj => {
+    // Day Rows (Saturday to Thursday, plus Friday only if present in data)
+    activeDaysList.forEach(dayObj => {
       const dayKey = dayObj.key;
       const dayLabel = isAr ? dayObj.ar : dayObj.en;
       const daySessions = sessionsByDay[dayKey] || [];
@@ -642,8 +775,8 @@ const ScheduleRenderer = (() => {
         <div class="grid-day-header ${isActiveDay ? 'active-day' : 'day-off'}">
           <div class="day-title">${dayLabel}</div>
           <div class="day-status">
-            ${isActiveDay ? `${daySessions.length} ${isAr ? 'حصص' : 'classes'}` : (isAr ? 'يوم إجازة' : 'Day Off')}
-            ${dayBlocked.length > 0 ? `<div style="color: var(--danger); font-size: 0.68rem; margin-top: 2px;">🚫 ${dayBlocked.length} ${isAr ? 'محظور' : 'blocked'}</div>` : ''}
+            ${isActiveDay ? `${daySessions.length} ${isAr ? (daySessions.length === 1 ? 'حصة' : 'حصص') : (daySessions.length === 1 ? 'class' : 'classes')}` : (isAr ? 'يوم إجازة' : 'Day Off')}
+            ${dayBlocked.length > 0 ? `<div class="day-blocked-note">${dayBlocked.length} ${isAr ? 'محظور' : 'blocked'}</div>` : ''}
           </div>
         </div>
       `;
@@ -716,55 +849,70 @@ const ScheduleRenderer = (() => {
                    style="grid-column: span ${span};"
                    title="${matchingCluster.length} clashing sessions">
                 <div class="clash-cell-header">
-                  <span class="clash-badge-pulse">⚠️ ${isAr ? 'تعارض' : 'CLASH'} (${matchingCluster.length})</span>
+                  <span class="clash-badge-pulse">${isAr ? 'تعارض' : 'CLASH'} (${matchingCluster.length})</span>
                   <span class="clash-cell-time">${timeRange}</span>
                 </div>
                 <div class="clash-sessions-stack">
                   ${matchingCluster.map(s => {
                     const sTime = formatSlotTimeRange(s.startSlot, s.endSlot);
                     const typeClass = s.type === 'Lab.' ? 'type-lab' : (s.type === 'Sec.' ? 'type-sec' : 'type-lect');
-                    const typeLabel = isAr ? (s.type === 'Lab.' ? 'معمل' : (s.type === 'Sec.' ? 'سكشن' : 'محاضرة')) : s.type;
+                    const typeLabel = isAr ? (s.type === 'Lab.' ? 'معمل' : (s.type === 'Sec.' ? 'سكشن' : 'محاضرة')) : (s.type || 'Lect.');
                     const isMulti = isMultiCourse(s.courseId);
                     const sSubjectName = resolveSubjectName(s, allCourses);
                     const sShowSubject = sSubjectName && sSubjectName.toLowerCase() !== (s.courseCode || '').toLowerCase();
+                    const safeColor = sanitizeColor(s.color, 'var(--danger)');
+                    const safeCode = escapeHtml(s.courseCode || sSubjectName || s.courseName || '');
+                    const safeSubject = escapeHtml(sSubjectName || s.courseName || '');
+                    const safeCourseId = escapeHtml(s.courseId || '');
+                    const safeGroup = escapeHtml(s.group || '');
+                    const safeInstructor = escapeHtml(s.instructor || '');
+                    const safeRoom = escapeHtml(s.room || '');
+                    const safeTypeLabel = escapeHtml(typeLabel);
 
                     return `
-                      <div class="clash-mini-card" style="border-inline-start: 4px solid ${s.isMergedLecture ? '#F59E0B' : (s.color || '#EF4444')};">
+                      <div class="clash-mini-card">
                         <div class="clash-mini-top">
-                          <div style="display: flex; align-items: center; gap: 4px; overflow: hidden;">
-                            <span class="clash-mini-code" style="color: ${s.color || 'var(--text-primary)'};" title="${sSubjectName || s.courseName}">
-                              ${s.courseCode || sSubjectName || s.courseName}
+                          <div class="session-code-wrap">
+                            <span class="course-color-dot" style="background: ${s.isMergedLecture ? 'var(--warning)' : safeColor};" aria-hidden="true"></span>
+                            <span class="clash-mini-code" title="${safeSubject}">
+                              ${safeCode}
                             </span>
                             ${isMulti ? getRedErrorTriangleSvg(isAr ? 'تم اختيار أكثر من مجموعة لهذه المادة' : 'Multiple groups selected for this subject') : ''}
                           </div>
-                          <div style="display: flex; align-items: center; gap: 4px;">
-                            <span class="mini-group-pill">Grp ${s.group}</span>
+                          <div class="session-code-wrap">
+                            <span class="mini-group-pill">Grp ${safeGroup}</span>
                             ${canDeselect ? (
                               s.isMergedLecture && s.groups && s.groups.length > 1 ? `
-                                <div style="display: flex; gap: 2px;">
-                                  ${s.groups.map(grpName => `
-                                    <button class="clash-mini-deselect-btn" 
-                                            title="${isAr ? `إلغاء اختيار مجموعة ${grpName}` : `Deselect Group ${grpName}`}"
-                                            onclick="App.deselectManualGroupFromTimetable('${s.courseId}', '${grpName}', event)">
-                                      ✕ ${grpName}
+                                <div class="session-code-wrap">
+                                  ${s.groups.map(grpName => {
+                                    const safeGrp = escapeHtml(grpName);
+                                    return `
+                                    <button type="button" class="clash-mini-deselect-btn"
+                                            data-deselect-course="${safeCourseId}"
+                                            data-deselect-group="${safeGrp}"
+                                            title="${isAr ? `إلغاء اختيار مجموعة ${safeGrp}` : `Deselect Group ${safeGrp}`}">
+                                      &times; ${safeGrp}
                                     </button>
-                                  `).join('')}
+                                  `;
+                                  }).join('')}
                                 </div>
                               ` : `
-                                <button class="clash-mini-deselect-btn" 
-                                        title="${isAr ? `إلغاء اختيار مجموعة ${s.group}` : `Deselect Group ${s.group}`}"
-                                        onclick="App.deselectManualGroupFromTimetable('${s.courseId}', '${s.group}', event)">
-                                  ✕
+                                <button type="button" class="clash-mini-deselect-btn"
+                                        data-deselect-course="${safeCourseId}"
+                                        data-deselect-group="${safeGroup}"
+                                        title="${isAr ? `إلغاء اختيار مجموعة ${safeGroup}` : `Deselect Group ${safeGroup}`}">
+                                  &times;
                                 </button>
                               `
                             ) : ''}
                           </div>
                         </div>
-                        ${sShowSubject ? `<div class="clash-mini-name" title="${sSubjectName}">${sSubjectName}</div>` : ''}
+                        ${sShowSubject ? `<div class="clash-mini-name" title="${safeSubject}">${safeSubject}</div>` : ''}
                         <div class="clash-mini-meta">
-                          <span class="session-badge ${typeClass}">${typeLabel}</span>
-                          ${s.instructor && sessionHasInstructor(s) ? `<span class="clash-mini-doc" title="${s.instructor}">👨‍🏫 ${s.instructor}</span>` : ''}
-                          <span class="clash-mini-time">⏰ ${sTime}</span>
+                          <span class="session-badge ${typeClass}">${safeTypeLabel}</span>
+                          ${s.instructor && sessionHasInstructor(s) ? `<span class="clash-mini-doc" title="${safeInstructor}">${safeInstructor}</span>` : ''}
+                          ${safeRoom ? `<span class="session-room">${safeRoom}</span>` : ''}
+                          <span class="clash-mini-time mono-num">${escapeHtml(sTime)}</span>
                         </div>
                       </div>
                     `;
@@ -777,56 +925,73 @@ const ScheduleRenderer = (() => {
             const session = matchingCluster[0];
             const timeRange = formatSlotTimeRange(session.startSlot, session.endSlot);
             const typeClass = session.type === 'Lab.' ? 'type-lab' : (session.type === 'Sec.' ? 'type-sec' : 'type-lect');
-            const typeLabel = isAr ? (session.type === 'Lab.' ? 'معمل' : (session.type === 'Sec.' ? 'سكشن' : 'محاضرة')) : session.type;
+            const typeLabel = isAr ? (session.type === 'Lab.' ? 'معمل' : (session.type === 'Sec.' ? 'سكشن' : 'محاضرة')) : (session.type || 'Lect.');
             const isMulti = isMultiCourse(session.courseId);
             const subjectName = resolveSubjectName(session, allCourses);
             const showSubjectName = subjectName && subjectName.toLowerCase() !== (session.courseCode || '').toLowerCase();
+            const safeColor = sanitizeColor(session.color, '#54A7E2');
+            const chipToneClass = session.isMergedLecture
+              ? 'is-light-chip'
+              : (isLightHexColor(safeColor) ? 'is-light-chip' : 'is-dark-chip');
+            const safeCode = escapeHtml(session.courseCode || subjectName || session.courseName || '');
+            const safeSubject = escapeHtml(subjectName || session.courseName || '');
+            const safeCourseId = escapeHtml(session.courseId || '');
+            const safeGroup = escapeHtml(session.group || '');
+            const safeInstructor = escapeHtml(session.instructor || '');
+            const safeRoom = escapeHtml(session.room || '');
+            const safeTypeLabel = escapeHtml(typeLabel);
 
             gridHtml += `
-              <div class="grid-session-card ${typeClass} ${session.isMergedLecture ? 'is-merged-lecture' : ''}"
-                   style="grid-column: span ${span}; border-inline-start-color: ${session.isMergedLecture ? '#F59E0B' : (session.color || '#3B82F6')};"
-                   title="${subjectName || session.courseName} (Group ${session.group})">
+              <div class="grid-session-card ${typeClass} ${chipToneClass} ${session.isMergedLecture ? 'is-merged-lecture' : ''}"
+                   style="grid-column: span ${span}; --session-accent: ${session.isMergedLecture ? '#FDD663' : safeColor};"
+                   title="${safeSubject} (Group ${safeGroup})">
                 ${canDeselect ? (
                   session.isMergedLecture && session.groups && session.groups.length > 1 ? `
                     <div class="timetable-deselect-group-btns">
-                      ${session.groups.map(grpName => `
-                        <button class="timetable-deselect-btn is-merged" 
-                                title="${isAr ? `إلغاء اختيار مجموعة ${grpName}` : `Deselect Group ${grpName}`}"
-                                onclick="App.deselectManualGroupFromTimetable('${session.courseId}', '${grpName}', event)">
-                          ✕ ${grpName}
+                      ${session.groups.map(grpName => {
+                        const safeGrp = escapeHtml(grpName);
+                        return `
+                        <button type="button" class="timetable-deselect-btn is-merged"
+                                data-deselect-course="${safeCourseId}"
+                                data-deselect-group="${safeGrp}"
+                                title="${isAr ? `إلغاء اختيار مجموعة ${safeGrp}` : `Deselect Group ${safeGrp}`}">
+                          &times; ${safeGrp}
                         </button>
-                      `).join('')}
+                      `;
+                      }).join('')}
                     </div>
                   ` : `
-                    <button class="timetable-deselect-btn" 
-                            title="${isAr ? `إلغاء اختيار مجموعة ${session.group}` : `Deselect Group ${session.group}`}"
-                            onclick="App.deselectManualGroupFromTimetable('${session.courseId}', '${session.group}', event)">
-                      ✕
+                    <button type="button" class="timetable-deselect-btn"
+                            data-deselect-course="${safeCourseId}"
+                            data-deselect-group="${safeGroup}"
+                            title="${isAr ? `إلغاء اختيار مجموعة ${safeGroup}` : `Deselect Group ${safeGroup}`}">
+                      &times;
                     </button>
                   `
                 ) : ''}
                 <div class="session-top">
-                  <div style="display: flex; align-items: center; gap: 4px; overflow: hidden;">
-                    <span class="session-code">${session.courseCode || subjectName || session.courseName}</span>
+                  <div class="session-code-wrap">
+                    <span class="session-code">${safeCode}</span>
                     ${isMulti ? getRedErrorTriangleSvg(isAr ? 'تم اختيار أكثر من مجموعة لهذه المادة' : 'Multiple groups selected for this subject') : ''}
                   </div>
-                  <div style="display: flex; align-items: center; gap: 4px;">
-                    ${session.isMergedLecture ? `<span class="session-pref-badge badge-mandate" style="background: rgba(245, 158, 11, 0.2); color: #D97706; border-color: rgba(245, 158, 11, 0.45); font-size: 0.65rem;">⚠️ ${isAr ? 'محاضرة مشتركة' : 'Combined'}</span>` : ''}
-                    <span class="session-badge ${typeClass}">${typeLabel}</span>
+                  <div class="session-code-wrap">
+                    ${session.isMergedLecture ? `<span class="session-pref-badge badge-mandate">${isAr ? 'محاضرة مشتركة' : 'Combined'}</span>` : ''}
+                    <span class="session-badge ${typeClass}">${safeTypeLabel}</span>
                   </div>
                 </div>
-                ${showSubjectName ? `<div class="session-name" title="${subjectName}">${subjectName}</div>` : ''}
-                <div class="session-group">Group ${session.group}</div>
+                ${showSubjectName ? `<div class="session-name" title="${safeSubject}">${safeSubject}</div>` : ''}
+                <div class="session-group">Group ${safeGroup}</div>
                 ${session.instructor && sessionHasInstructor(session) ? `
-                  <div class="session-doc" title="${session.instructor}">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-                    <span>${session.instructor}</span>
-                    ${session.doctorPref === 'avoid' ? `<span class="session-pref-badge badge-avoid">🚫 ${isAr ? 'مستبعد' : 'Avoided'}</span>` : ''}
-                    ${session.doctorPref === 'mandate' ? `<span class="session-pref-badge badge-mandate">🌟🔒 ${isAr ? 'إجباري' : 'Mandated'}</span>` : ''}
-                    ${session.doctorPref === 'love' ? `<span class="session-pref-badge badge-prefer">⭐ ${isAr ? 'مفضل' : 'Preferred'}</span>` : ''}
+                  <div class="session-doc" title="${safeInstructor}">
+                    <svg class="ui-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                    <span>${safeInstructor}</span>
+                    ${session.doctorPref === 'avoid' ? `<span class="session-pref-badge badge-avoid">${isAr ? 'مستبعد' : 'Avoided'}</span>` : ''}
+                    ${session.doctorPref === 'mandate' ? `<span class="session-pref-badge badge-mandate">${isAr ? 'إجباري' : 'Mandated'}</span>` : ''}
+                    ${session.doctorPref === 'love' ? `<span class="session-pref-badge badge-prefer">${isAr ? 'مفضل' : 'Preferred'}</span>` : ''}
                   </div>
                 ` : ''}
-                <div class="session-time">${timeRange}</div>
+                ${safeRoom ? `<div class="session-room" title="${safeRoom}">${isAr ? 'القاعة:' : 'Room:'} ${safeRoom}</div>` : ''}
+                <div class="session-time">${escapeHtml(timeRange)}</div>
               </div>
             `;
           }
@@ -835,13 +1000,14 @@ const ScheduleRenderer = (() => {
           const { endPeriod: bEnd } = getBlockedPeriods(matchingBlocked);
           const span = Math.min(bEnd, TOTAL_PERIODS) - currPeriod + 1;
           const timeRange = formatSlotTimeRange(matchingBlocked.startSlot, matchingBlocked.endSlot);
+          const safeBlockedLabel = escapeHtml(matchingBlocked.label);
 
           gridHtml += `
             <div class="grid-blocked-cell"
                  style="grid-column: span ${span};"
-                 title="${matchingBlocked.label} (${timeRange})">
-              <div class="blocked-badge">🚫 ${matchingBlocked.label}</div>
-              <div class="blocked-time">${timeRange}</div>
+                 title="${safeBlockedLabel} (${escapeHtml(timeRange)})">
+              <div class="blocked-badge">${safeBlockedLabel}</div>
+              <div class="blocked-time">${escapeHtml(timeRange)}</div>
             </div>
           `;
           currPeriod += span;
@@ -852,7 +1018,7 @@ const ScheduleRenderer = (() => {
           gridHtml += `
             <div class="grid-empty-cell ${isGap ? 'gap-highlight' : ''}"
                  title="${isGap ? 'Break / Gap between lectures' : ''}">
-              ${isGap ? `<span class="gap-icon">☕</span>` : ''}
+              ${isGap ? `<span class="gap-icon">${isAr ? 'استراحة' : 'Break'}</span>` : ''}
             </div>
           `;
           currPeriod++;
@@ -868,22 +1034,19 @@ const ScheduleRenderer = (() => {
     // Combine views with view switcher
     containerEl.innerHTML = `
       <div class="timetable-display-wrapper">
-        <!-- View Mode Switcher -->
         <div class="timetable-view-switcher">
-          <button id="btn-view-agenda" class="view-switch-btn ${effectiveView === 'agenda' ? 'active' : ''}" onclick="ScheduleRenderer.setViewMode('agenda')">
-            <span>📱</span> <span>${isAr ? 'جدول يومي (مخصص للموبايل)' : 'Daily Agenda (Mobile View)'}</span>
+          <button type="button" id="btn-view-agenda" class="view-switch-btn ${effectiveView === 'agenda' ? 'active' : ''}" onclick="ScheduleRenderer.setViewMode('agenda')">
+            <span>${isAr ? 'جدول يومي' : 'Daily Agenda'}</span>
           </button>
-          <button id="btn-view-grid" class="view-switch-btn ${effectiveView === 'grid' ? 'active' : ''}" onclick="ScheduleRenderer.setViewMode('grid')">
-            <span>🗓️</span> <span>${isAr ? `الجدول الأسبوعي (${spanTextAr})` : `Weekly Grid (${spanTextEn})`}</span>
+          <button type="button" id="btn-view-grid" class="view-switch-btn ${effectiveView === 'grid' ? 'active' : ''}" onclick="ScheduleRenderer.setViewMode('grid')">
+            <span>${isAr ? 'الجدول الأسبوعي' : 'Weekly Grid'}</span>
           </button>
         </div>
 
-        <!-- View 1: Mobile-Optimized Daily Agenda -->
         <div id="timetable-view-agenda" class="timetable-view-panel" style="display: ${effectiveView === 'agenda' ? 'block' : 'none'};">
           ${agendaHtml}
         </div>
 
-        <!-- View 2: Full Timetable Grid -->
         <div id="timetable-view-grid" class="timetable-view-panel" style="display: ${effectiveView === 'grid' ? 'block' : 'none'};">
           ${gridHtml}
         </div>
@@ -908,40 +1071,44 @@ const ScheduleRenderer = (() => {
     const isAr = lang === 'ar';
 
     const badgesHtml = (solution.badges || []).map(b => `
-      <span class="solution-badge badge-${b.type}">${(isAr && b.textAr) ? b.textAr : b.text}</span>
+      <span class="solution-badge badge-${escapeHtml(b.type)}">${escapeHtml((isAr && b.textAr) ? b.textAr : b.text)}</span>
     `).join('');
 
-    const groupsHtml = solution.selectedGroups.map(g => `
-      <div class="group-pill" style="border-left: 3px solid ${g.color};">
-        <span class="group-course" style="color: ${g.color}; font-weight: 700;">${g.courseCode || g.courseName}:</span>
-        <strong class="group-letter">Group ${g.group}</strong>
+    const groupsHtml = (solution.selectedGroups || []).map(g => `
+      <div class="group-pill">
+        <span class="course-color-dot" style="background: ${sanitizeColor(g.color, 'var(--info)')};" aria-hidden="true"></span>
+        <span class="group-course">${escapeHtml(g.courseCode || g.courseName)}:</span>
+        <strong class="group-letter">Group ${escapeHtml(g.group)}</strong>
       </div>
     `).join('');
 
     const blockedCount = (solution.blockedTimes || []).length;
+    const blockedWasRelaxed = solution.fallbackMode === 'relaxed-blocked-times' ||
+      solution.fallbackMode === 'relaxed-free-and-blocked' ||
+      solution.fallbackMode === 'relaxed-all-constraints';
 
     containerEl.innerHTML = `
       <div class="solution-header-card">
         <div class="header-left">
           <div class="rank-title">
-            <h3>${isAr ? `الخيار رقم ${solution.rank}` : `Schedule Option #${solution.rank}`}</h3>
+            <h3>${isAr ? `الخيار رقم ${escapeHtml(solution.rank)}` : `Schedule Option #${escapeHtml(solution.rank)}`}</h3>
             <div class="badges-row">
               ${badgesHtml}
-              ${blockedCount > 0 ? `<span class="solution-badge" style="background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger);">🚫 ${blockedCount} ${isAr ? 'أوقات محظورة محترمة' : 'Blocked Times Respected'}</span>` : ''}
+              ${blockedCount > 0 && !blockedWasRelaxed ? `<span class="solution-badge badge-blocked-respect">${blockedCount} ${isAr ? (blockedCount === 1 ? 'وقت محظور محترم' : 'أوقات محظورة محترمة') : (blockedCount === 1 ? 'Blocked Time Respected' : 'Blocked Times Respected')}</span>` : ''}
             </div>
           </div>
           <div class="stats-grid">
             <div class="stat-box">
               <span class="stat-val ${solution.totalGapSlots === 0 ? 'text-success' : 'text-warning'}">${solution.totalGapSlots}</span>
-              <span class="stat-lbl">${isAr ? 'فترات فراغ (Gaps)' : 'Gap Slots'}</span>
+              <span class="stat-lbl">${isAr ? (solution.totalGapSlots === 1 ? 'فترة فراغ' : 'فترات فراغ') : (solution.totalGapSlots === 1 ? 'Gap Slot' : 'Gap Slots')}</span>
             </div>
             <div class="stat-box">
               <span class="stat-val text-primary">${solution.activeDaysCount}</span>
-              <span class="stat-lbl">${isAr ? 'أيام بالكلية' : 'Campus Days'}</span>
+              <span class="stat-lbl">${isAr ? (solution.activeDaysCount === 1 ? 'يوم بالكلية' : 'أيام بالكلية') : (solution.activeDaysCount === 1 ? 'Campus Day' : 'Campus Days')}</span>
             </div>
             <div class="stat-box">
               <span class="stat-val text-info">${solution.sessions.length}</span>
-              <span class="stat-lbl">${isAr ? 'حصص أسبوعية' : 'Total Sessions'}</span>
+              <span class="stat-lbl">${isAr ? (solution.sessions.length === 1 ? 'حصة أسبوعية' : 'حصص أسبوعية') : (solution.sessions.length === 1 ? 'Total Session' : 'Total Sessions')}</span>
             </div>
           </div>
         </div>
@@ -977,7 +1144,11 @@ const ScheduleRenderer = (() => {
     isSameDoctor,
     mergeSameDoctorLectures,
     getCleanCourseName,
-    resolveSubjectName
+    resolveSubjectName,
+    escapeHtml,
+    sanitizeColor,
+    getExtendedPeriodTimes,
+    getExtendedPeriodBlocks
   };
 })();
 

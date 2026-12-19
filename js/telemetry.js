@@ -26,6 +26,29 @@ const SiteTelemetry = (() => {
   let activeDataSource = 'cloud'; // 'cloud' | 'local'
 
   /**
+   * Escape HTML special characters to prevent XSS in innerHTML templates
+   */
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Neutralize spreadsheet formula injection and properly quote a CSV cell
+   */
+  function formatCsvCell(value) {
+    let str = String(value == null ? '' : value);
+    if (/^[\s]*[=+\-@\t\r]/.test(str)) {
+      str = "'" + str;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+
+  /**
    * Returns effective cloud webhook URL
    */
   function getEffectiveWebhookUrl() {
@@ -249,15 +272,15 @@ const SiteTelemetry = (() => {
 
     const headers = ['Timestamp (Cairo)', 'Doctor Name', 'Course Code', 'Course Name', 'Action', 'Action Label'];
     const rows = events.map(e => [
-      `"${e.cairoTime || e.timestamp}"`,
-      `"${(e.doctorName || '').replace(/"/g, '""')}"`,
-      `"${e.courseCode || ''}"`,
-      `"${(e.courseName || '').replace(/"/g, '""')}"`,
-      `"${e.action || ''}"`,
-      `"${(e.actionLabel || '').replace(/"/g, '""')}"`
+      formatCsvCell(e.cairoTime || e.timestamp),
+      formatCsvCell(e.doctorName || ''),
+      formatCsvCell(e.courseCode || ''),
+      formatCsvCell(e.courseName || ''),
+      formatCsvCell(e.action || ''),
+      formatCsvCell(e.actionLabel || '')
     ]);
 
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = '\uFEFF' + [headers.map(formatCsvCell).join(','), ...rows.map(r => r.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -267,6 +290,7 @@ const SiteTelemetry = (() => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   /**
@@ -274,7 +298,9 @@ const SiteTelemetry = (() => {
    */
   function clearLocalEvents() {
     if (confirm('Are you sure you want to clear the local doctor preference logs on this device?')) {
-      localStorage.removeItem(STORAGE_KEY);
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (e) {}
       renderAdminModalContent();
     }
   }
@@ -312,13 +338,20 @@ const SiteTelemetry = (() => {
     }
 
     // Check PIN if not already authenticated in this session
-    if (!sessionStorage.getItem('cso_admin_authed')) {
+    let isAuthed = false;
+    try {
+      isAuthed = Boolean(sessionStorage.getItem('cso_admin_authed'));
+    } catch (e) {}
+
+    if (!isAuthed) {
       const input = prompt('🔐 Enter Developer PIN to access Private Doctor Telemetry:');
       if (input !== ADMIN_PIN && input !== 'midogarcon') {
         if (input !== null) alert('Incorrect PIN.');
-        return;
+        return false;
       }
-      sessionStorage.setItem('cso_admin_authed', 'true');
+      try {
+        sessionStorage.setItem('cso_admin_authed', 'true');
+      } catch (e) {}
     }
 
     // Flag this session and device so no telemetry is sent from developer browsing/testing
@@ -336,6 +369,8 @@ const SiteTelemetry = (() => {
       await fetchCloudEvents();
       renderAdminModalContent();
     }
+
+    return true;
   }
 
   /**
@@ -367,7 +402,9 @@ const SiteTelemetry = (() => {
 
       // 3. Clear local buffer and cloud cache
       cachedCloudEvents = [];
-      localStorage.removeItem(STORAGE_KEY);
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (e) {}
       renderAdminModalContent();
 
       alert('✅ Reset command sent to Google Sheet!\n\nNote: If you have rows in your sheet, you can also open your Google Sheet tab, highlight rows 2 to the end, and press Delete to clear them instantly.');
@@ -544,7 +581,7 @@ const SiteTelemetry = (() => {
 
         ${cloudFetchError ? `
           <div style="margin-top: 8px; font-size: 0.78rem; color: #EF4444;">
-            ⚠️ Could not reach Google Sheet endpoint: ${cloudFetchError}. Showing local cached records.
+            ⚠️ Could not reach Google Sheet endpoint: ${escapeHtml(cloudFetchError)}. Showing local cached records.
           </div>
         ` : ''}
       </div>
@@ -619,7 +656,7 @@ function doGet(e) {
             type="text" 
             id="telemetry-sheet-url-input" 
             placeholder="https://script.google.com/macros/s/.../exec" 
-            value="${cloudUrl}"
+            value="${escapeHtml(cloudUrl)}"
             style="flex: 1; min-width: 250px; padding: 8px 12px; font-size: 0.8rem; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 6px;"
           />
           <button class="btn btn-primary btn-sm" onclick="SiteTelemetry.saveSheetUrlFromInput()">
@@ -684,12 +721,12 @@ function doGet(e) {
       summary.forEach(s => {
         html += `
           <tr style="border-bottom: 1px solid var(--border-color);">
-            <td style="padding: 9px 12px; font-weight: 700; color: var(--text-primary);">${s.doctorName}</td>
-            <td style="padding: 9px 12px; color: var(--text-secondary);">${s.courseName} <span style="font-size: 0.75rem; color: var(--text-muted);">(${s.courseCode})</span></td>
-            <td style="padding: 9px 12px; text-align: center; font-weight: 700; color: #EF4444;">${s.avoid}</td>
-            <td style="padding: 9px 12px; text-align: center; font-weight: 700; color: #10B981;">${s.prefer}</td>
-            <td style="padding: 9px 12px; text-align: center; font-weight: 700; color: #F59E0B;">${s.mandate}</td>
-            <td style="padding: 9px 12px; text-align: center; font-weight: 800;">${s.total}</td>
+            <td style="padding: 9px 12px; font-weight: 700; color: var(--text-primary);">${escapeHtml(s.doctorName)}</td>
+            <td style="padding: 9px 12px; color: var(--text-secondary);">${escapeHtml(s.courseName)} <span style="font-size: 0.75rem; color: var(--text-muted);">(${escapeHtml(s.courseCode)})</span></td>
+            <td style="padding: 9px 12px; text-align: center; font-weight: 700; color: #EF4444;">${escapeHtml(s.avoid)}</td>
+            <td style="padding: 9px 12px; text-align: center; font-weight: 700; color: #10B981;">${escapeHtml(s.prefer)}</td>
+            <td style="padding: 9px 12px; text-align: center; font-weight: 700; color: #F59E0B;">${escapeHtml(s.mandate)}</td>
+            <td style="padding: 9px 12px; text-align: center; font-weight: 800;">${escapeHtml(s.total)}</td>
           </tr>
         `;
       });
@@ -730,12 +767,12 @@ function doGet(e) {
 
         html += `
           <tr style="border-bottom: 1px solid var(--border-color);">
-            <td style="padding: 7px 12px; color: var(--text-muted); font-size: 0.75rem;">${e.cairoTime || e.timestamp}</td>
-            <td style="padding: 7px 12px; font-weight: 600;">${e.doctorName}</td>
-            <td style="padding: 7px 12px; color: var(--text-secondary);">${e.courseCode}</td>
+            <td style="padding: 7px 12px; color: var(--text-muted); font-size: 0.75rem;">${escapeHtml(e.cairoTime || e.timestamp)}</td>
+            <td style="padding: 7px 12px; font-weight: 600;">${escapeHtml(e.doctorName)}</td>
+            <td style="padding: 7px 12px; color: var(--text-secondary);">${escapeHtml(e.courseCode)}</td>
             <td style="padding: 7px 12px;">
               <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem; background: ${badgeColor}20; color: ${badgeColor}; border: 1px solid ${badgeColor}40;">
-                ${e.actionLabel || e.action}
+                ${escapeHtml(e.actionLabel || e.action)}
               </span>
             </td>
           </tr>
@@ -760,12 +797,12 @@ function doGet(e) {
     if (!input) return;
     const url = input.value.trim();
     if (url) {
-      localStorage.setItem(WEBHOOK_STORAGE_KEY, url);
+      try { localStorage.setItem(WEBHOOK_STORAGE_KEY, url); } catch (e) {}
       alert('Google Sheet Web App connected! Syncing live data...');
       await fetchCloudEvents();
       renderAdminModalContent();
     } else {
-      localStorage.removeItem(WEBHOOK_STORAGE_KEY);
+      try { localStorage.removeItem(WEBHOOK_STORAGE_KEY); } catch (e) {}
       cachedCloudEvents = null;
       activeDataSource = 'local';
       alert('Webhook removed. Switched to local device mode.');
@@ -796,10 +833,10 @@ function doGet(e) {
     const newUrl = prompt('Enter your Google Apps Script Web App URL:\n(Leave empty to remove)', current);
     if (newUrl !== null) {
       if (newUrl.trim()) {
-        localStorage.setItem(WEBHOOK_STORAGE_KEY, newUrl.trim());
+        try { localStorage.setItem(WEBHOOK_STORAGE_KEY, newUrl.trim()); } catch (e) {}
         fetchCloudEvents().then(() => renderAdminModalContent());
       } else {
-        localStorage.removeItem(WEBHOOK_STORAGE_KEY);
+        try { localStorage.removeItem(WEBHOOK_STORAGE_KEY); } catch (e) {}
         cachedCloudEvents = null;
         activeDataSource = 'local';
         renderAdminModalContent();
@@ -855,8 +892,8 @@ function doGet(e) {
     // 4. URL trigger for direct reset: #reset-sheet or ?reset=sheet
     if (window.location.hash === '#reset-sheet' || window.location.search.includes('reset=sheet')) {
       setTimeout(() => {
-        openAdminModal().then(() => {
-          resetCloudSheet();
+        openAdminModal().then((authed) => {
+          if (authed) resetCloudSheet();
         });
       }, 700);
     }

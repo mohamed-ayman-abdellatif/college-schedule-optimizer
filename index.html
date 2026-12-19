@@ -3,124 +3,128 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta http-equiv="Pragma" content="no-cache" />
-  <meta http-equiv="Expires" content="0" />
   <title>College Schedule Optimizer | محول ومحسن الجداول الجامعية</title>
-  
-  <!-- Google Fonts: Inter & Cairo -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23004A77'/%3E%3Crect x='6.5' y='8.5' width='19' height='16.5' rx='3' fill='none' stroke='%23A8C7FA' stroke-width='2'/%3E%3Cline x1='6.5' y1='13.5' x2='25.5' y2='13.5' stroke='%23A8C7FA' stroke-width='1.8'/%3E%3Cline x1='11.5' y1='6' x2='11.5' y2='9.5' stroke='%23A8C7FA' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='20.5' y1='6' x2='20.5' y2='9.5' stroke='%23A8C7FA' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='10' y='16.5' width='7' height='2.4' rx='1.2' fill='%23A8C7FA'/%3E%3Crect x='15' y='20.2' width='7' height='2.4' rx='1.2' fill='%23A8C7FA' opacity='0.7'/%3E%3C/svg%3E" />
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Readex+Pro:wght@400;500;600;700&family=Roboto+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <!-- Core & Timetable CSS -->
-  <link rel="stylesheet" href="css/style.css?v=6.1" />
-  <link rel="stylesheet" href="css/timetable.css?v=6.1" />
+  <link rel="stylesheet" href="css/style.css?v=8.0" />
+  <link rel="stylesheet" href="css/timetable.css?v=8.0" />
   <script>try { localStorage.setItem('sched_guide_dismissed', 'true'); } catch(e) {}</script>
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main workspace</a>
 
-  <!-- App Header -->
   <header class="app-header">
     <div class="header-container">
       <div class="brand-area">
         <div class="brand-logo" aria-hidden="true">
-          <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4.5" width="18" height="16.5" rx="3" />
+            <line x1="3" y1="9.5" x2="21" y2="9.5" />
+            <line x1="8" y1="2.5" x2="8" y2="5.5" />
+            <line x1="16" y1="2.5" x2="16" y2="5.5" />
+            <rect x="6.5" y="12.4" width="6.5" height="2.2" rx="1.1" fill="currentColor" stroke="none" />
+            <rect x="11" y="16" width="6.5" height="2.2" rx="1.1" fill="currentColor" stroke="none" opacity="0.6" />
+          </svg>
         </div>
         <div class="brand-text">
           <h1 data-i18n="appTitle">College Schedule Optimizer</h1>
-          <div class="brand-subtitle" data-i18n="appSubtitle">Build clash-free university timetables ranked by campus days, gaps, and preferred professors</div>
+          <p class="brand-subtitle" data-i18n="appSubtitle">Build clash-free university timetables ranked by campus days, gaps, and preferred professors</p>
           <div class="brand-meta-row" style="display: none;">
-            <div class="header-live-badge" onclick="if(window.SiteAnalytics)SiteAnalytics.openStatsModal()" title="Live Users & Traffic (Click for details)" role="button" tabindex="0">
-              <span class="live-dot-pulse"></span>
+            <button type="button" class="header-live-badge" onclick="if(window.SiteAnalytics)SiteAnalytics.openStatsModal()" title="Live Users &amp; Traffic">
+              <span class="live-dot-pulse" aria-hidden="true"></span>
               <span id="header-active-count">1</span> <span data-i18n="onlineNow">Online</span>
-              <span class="counter-sep">•</span>
+              <span class="counter-sep" aria-hidden="true">/</span>
               <span id="header-total-count">--</span> <span data-i18n="visitsShort">Visits</span>
-            </div>
+            </button>
           </div>
         </div>
       </div>
 
       <div class="header-actions">
-        <button id="btn-show-guide" class="btn btn-outline btn-sm" title="How to use the website" onclick="if(window.App&&window.App.openGuideModal){App.openGuideModal();}else{var m=document.getElementById('guide-modal');if(m)m.style.setProperty('display','flex','important');}">
-          <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-          <span data-i18n="guideBtn">Guide</span>
-        </button>
-        <button id="btn-clear-cache" class="btn btn-outline btn-sm" onclick="App.clearCacheAndReset()" title="Clear cache, reset preferences and start fresh">
-          <svg class="ui-icon" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>
-          <span data-i18n="clearCacheBtn">Reset</span>
-        </button>
-        <button id="btn-ramadan-time" class="btn btn-outline btn-sm btn-ramadan-toggle" onclick="App.toggleRamadanTime()" title="Switch period times from 8:30 AM (2h) to Ramadan Time: 9:00 AM start & 1-hour lectures" aria-pressed="false">
-          <svg class="ui-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-          <span data-i18n="ramadanTimeBtn">Ramadan Time</span>
-        </button>
-        <button id="btn-find-schedules-header" class="btn btn-primary btn-cta btn-sm">
-          <svg class="ui-icon" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+        <div class="header-utility-group">
+          <button type="button" id="btn-show-guide" class="btn btn-shell btn-sm" title="How to use the optimizer">
+            <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M9.4 9.2a2.8 2.8 0 0 1 5.3 1c0 1.8-2.7 2.4-2.7 3.8"></path><circle cx="12" cy="17.5" r="0.6" fill="currentColor"></circle></svg>
+            <span data-i18n="guideBtn">Guide</span>
+          </button>
+          <button type="button" id="btn-ramadan-time" class="btn btn-shell btn-sm btn-ramadan-toggle" onclick="App.toggleRamadanTime()" title="Switch period times from 8:30 AM (2h) to Ramadan Time: 9:00 AM start &amp; 1-hour lectures" aria-pressed="false">
+            <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+            <span data-i18n="ramadanTimeBtn">Ramadan Time</span>
+          </button>
+          <button type="button" id="btn-clear-cache" class="btn btn-shell btn-sm" onclick="App.clearCacheAndReset()" title="Clear cache, reset preferences and start fresh">
+            <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>
+            <span data-i18n="clearCacheBtn">Reset</span>
+          </button>
+          <button type="button" id="btn-lang-toggle" class="btn btn-shell btn-sm" aria-label="Switch interface language">
+            العربية
+          </button>
+          <button type="button" id="btn-theme-toggle" class="btn btn-shell btn-icon btn-sm" title="Switch color theme" aria-label="Switch color theme">
+            <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          </button>
+        </div>
+        <button type="button" id="btn-find-schedules-header" class="btn btn-primary btn-cta btn-sm">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><path d="M9 15l2 2 4-4"></path></svg>
           <span data-i18n="findSchedulesBtn">Find Best Schedules</span>
-        </button>
-        <button id="btn-lang-toggle" class="btn btn-outline btn-sm">
-          العربية
-        </button>
-        <button id="btn-theme-toggle" class="btn btn-outline btn-icon btn-sm" title="Toggle Dark/Light theme">
-          ☀️
         </button>
       </div>
     </div>
+
+    <div class="workflow-bar-wrap">
+      <nav class="tabs-nav" aria-label="Timetable workflow steps">
+        <button type="button" class="tab-btn active" data-tab="courses">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+          <span data-i18n="tabCourses">1. Select Subjects</span>
+          <span id="courses-count-badge" class="tab-count-badge">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="preferences">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span data-i18n="tabPreferences">2. Professors &amp; Free Days</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="timetable">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <span data-i18n="tabTimetable">3. Generated Timetables</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="manual">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="10" r="2"></circle><circle cx="20" cy="14" r="2"></circle></svg>
+          <span data-i18n="tabManual">4. Manual Builder</span>
+        </button>
+      </nav>
+    </div>
   </header>
 
-  <!-- Main Content -->
-  <main class="main-container">
-    
-    <!-- Top Step Tabs -->
-    <nav class="tabs-nav">
-      <button class="tab-btn active" data-tab="courses">
-        <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
-        <span data-i18n="tabCourses">1. Select Subjects</span>
-        <span id="courses-count-badge" class="mini-group-tag" style="background: var(--accent-primary); color: white;">0</span>
-      </button>
-      <button class="tab-btn" data-tab="preferences">
-        <svg class="ui-icon" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-        <span data-i18n="tabPreferences">2. Professors &amp; Free Days</span>
-      </button>
-      <button class="tab-btn" data-tab="timetable">
-        <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-        <span data-i18n="tabTimetable">3. Generated Timetables</span>
-      </button>
-      <button class="tab-btn" data-tab="manual">
-        <svg class="ui-icon" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line></svg>
-        <span data-i18n="tabManual">4. Manual Builder</span>
-      </button>
-    </nav>
-
-    <!-- TAB 1: ADD COURSES -->
-    <section id="tab-courses" class="tab-content" style="display: block;">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+  <main id="main-content" class="main-container">
+    <!-- TAB 1: SELECT SUBJECTS -->
+    <section id="tab-courses" class="tab-content" style="display: block;" aria-label="Select Subjects">
+      <div class="workspace-panel">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
               <span data-i18n="importCardTitle">Select Your Faculty &amp; Semester Subjects</span>
-            </div>
-            <div class="card-subtitle" data-i18n="importCardSubtitle">
+            </h2>
+            <p class="card-subtitle" data-i18n="importCardSubtitle">
               Search the live faculty catalog by course code or professor, or import HTML, PDF, and image timetables
-            </div>
+            </p>
           </div>
-          <div class="subtabs-container">
-            <button class="subtab-btn active" data-subtab="major-json" data-i18n="majorJsonTab">Faculty Catalog</button>
-            <button class="subtab-btn" data-subtab="html" data-i18n="pasteHtmlTab">Paste HTML</button>
-            <button class="subtab-btn" data-subtab="pdf" data-i18n="uploadPdfTab">Upload PDF</button>
-            <button class="subtab-btn" data-subtab="image" data-i18n="uploadPhotoTab">Upload Photo</button>
+          <div class="subtabs-container" role="tablist" aria-label="Subject import source">
+            <button type="button" class="subtab-btn active" role="tab" aria-selected="true" aria-controls="panel-major-json" data-subtab="major-json" data-i18n="majorJsonTab">Faculty Catalog</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" aria-controls="panel-html" data-subtab="html" data-i18n="pasteHtmlTab">Paste HTML</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" aria-controls="panel-pdf" data-subtab="pdf" data-i18n="uploadPdfTab">Upload PDF</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" aria-controls="panel-image" data-subtab="image" data-i18n="uploadPhotoTab">Upload Photo</button>
           </div>
         </div>
 
-        <!-- Panel 1D: Major / Department Timetable Explorer (JSON) -->
-        <div id="panel-major-json" class="subtab-panel" style="display: block;">
-          <!-- Header Bar: Active Major Badge & Cloud Sync Actions -->
+        <!-- Panel 1D: Faculty Catalog (JSON) -->
+        <div id="panel-major-json" class="subtab-panel" role="tabpanel" style="display: block;">
           <div class="major-source-bar">
             <div class="major-badge-info">
-              <svg class="ui-icon ui-icon-lg" style="color: var(--accent-primary);" viewBox="0 0 24 24"><path d="M3 21h18"></path><path d="M5 21V7l7-4 7 4v14"></path><path d="M9 21v-6h6v6"></path></svg>
-              <div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div class="major-badge-icon" aria-hidden="true">
+                <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24"><path d="M3 21h18"></path><path d="M5 21V7l7-4 7 4v14"></path><path d="M9 21v-6h6v6"></path></svg>
+              </div>
+              <div class="major-badge-copy">
+                <div class="major-title-row">
                   <span id="major-active-title" class="major-title-text" data-i18n="noFacultySelectedTitle">No Faculty Selected</span>
                   <span id="repo-cloud-pill" class="repo-status-pill is-online" title="github.com/mohamed-ayman-abdellatif/college-schedule-optimizer/tree/schedules-data">
                     <span data-i18n="connectedCloudBadge">Cloud Catalog</span>
@@ -131,23 +135,25 @@
             </div>
             <div class="major-upload-actions">
               <button type="button" id="btn-sync-cloud-repo" class="btn btn-outline btn-sm repo-sync-btn" onclick="App.syncFromPublicRepo()" title="Pull latest schedule updates from schedules-data branch">
-                <span class="sync-icon">↻</span> <span data-i18n="syncCloudBtn">Sync Catalog</span>
+                <span class="sync-icon" aria-hidden="true">
+                  <svg class="ui-icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"></path><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"></path><polyline points="21 3 21 8 16 8"></polyline><polyline points="3 21 3 16 8 16"></polyline></svg>
+                </span>
+                <span data-i18n="syncCloudBtn">Sync Catalog</span>
               </button>
               <input type="file" id="input-major-json-file" accept=".json,application/json" style="display: none;" />
               <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('input-major-json-file').click();" title="Upload custom whole-major schedule JSON file">
                 <span data-i18n="uploadMajorJsonBtn">Import JSON</span>
               </button>
-              <a id="link-repo-github" href="https://github.com/mohamed-ayman-abdellatif/college-schedule-optimizer/tree/schedules-data" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="padding: 6px 10px;" title="View subjects & schedules branch on GitHub">
+              <a id="link-repo-github" href="https://github.com/mohamed-ayman-abdellatif/college-schedule-optimizer/tree/schedules-data" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" title="View subjects &amp; schedules branch on GitHub">
                 GitHub
               </a>
             </div>
           </div>
 
-          <!-- Live Subject Search & Quick-Add Bar (Search by name, code, or doctor) -->
           <div class="major-search-bar-container">
-            <label for="input-major-course-search" class="form-label" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <label for="input-major-course-search" class="form-label search-label-row">
               <strong data-i18n="searchAddSubjectTitle">Search &amp; Add Subjects</strong>
-              <span style="font-size: 0.8rem; color: var(--text-muted);" data-i18n="searchAddSubjectTip">Search by course code, title, or professor</span>
+              <span class="form-hint" data-i18n="searchAddSubjectTip">Search by course code, title, or professor</span>
             </label>
             <div class="major-search-input-wrapper">
               <span class="major-search-icon" aria-hidden="true">
@@ -156,18 +162,20 @@
               <input type="text"
                      id="input-major-course-search"
                      class="major-search-input"
+                     role="combobox"
+                     aria-expanded="false"
+                     aria-controls="major-course-search-dropdown"
+                     aria-autocomplete="list"
                      placeholder="Search subject by name or code (e.g. ECE2102, Applied, برمجة, د. هشام)..."
                      data-i18n-placeholder="searchMajorPlaceholder"
                      autocomplete="off" />
-              <button type="button" id="btn-clear-major-search" class="major-search-clear" style="display: none;" title="Clear search">✕</button>
+              <button type="button" id="btn-clear-major-search" class="major-search-clear" style="display: none;" title="Clear search" aria-label="Clear search">
+                <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
             </div>
-            <!-- Floating Live Results Dropdown Container -->
-            <div id="major-course-search-dropdown" class="major-search-dropdown" style="display: none;">
-              <!-- Populated dynamically by JavaScript -->
-            </div>
+            <div id="major-course-search-dropdown" class="major-search-dropdown" style="display: none;"></div>
           </div>
 
-          <!-- Cascading Selectors: Major, Department, Period -->
           <div class="major-selectors-grid">
             <div class="form-group">
               <label for="select-major-college" class="form-label">
@@ -183,7 +191,7 @@
                 <span data-i18n="selectDeptLabel">Department</span>
               </label>
               <select id="select-major-department" class="select-input" disabled>
-                <option value="">-- Choose Department --</option>
+                <option value="">-- Department --</option>
               </select>
             </div>
 
@@ -192,20 +200,18 @@
                 <span data-i18n="selectPeriodLabel">Term / Period</span>
               </label>
               <select id="select-major-period" class="select-input" disabled>
-                <option value="">-- Choose Period --</option>
+                <option value="">-- Period --</option>
               </select>
             </div>
           </div>
 
-          <!-- Prominent Submit Action Button (Always Visible) -->
-          <div class="major-submit-action-bar" style="margin-top: 16px; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <button type="button" id="btn-submit-major-subjects" class="btn btn-primary btn-cta btn-lg" style="flex: 1; min-height: 48px; font-size: 1rem; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: var(--radius-md); cursor: pointer;">
-              <svg class="ui-icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          <div class="major-submit-action-bar">
+            <button type="button" id="btn-submit-major-subjects" class="btn btn-primary btn-cta btn-lg">
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
               <span id="btn-submit-major-subjects-text" data-i18n="submitSubjectsBtn">Add Selected Subjects to Schedule</span>
             </button>
           </div>
 
-          <!-- Discovered Subjects Preview & Load Action -->
           <div id="major-courses-preview" class="major-preview-box" style="display: none;">
             <div class="major-preview-header">
               <div class="major-preview-count">
@@ -219,76 +225,71 @@
                 </button>
               </div>
             </div>
-
-            <div id="major-preview-chips" class="major-preview-chips-container">
-              <!-- Course preview cards/chips with checkmarks -->
-            </div>
+            <div id="major-preview-chips" class="major-preview-chips-container"></div>
           </div>
 
-          <!-- Empty state when no timetable for period -->
-          <div id="major-empty-notice" class="alert alert-info" style="display: none; margin-top: 14px; flex-direction: column; gap: 10px; align-items: flex-start;">
-            <div style="display: flex; align-items: center; gap: 8px;">
+          <div id="major-empty-notice" class="alert alert-info" style="display: none;">
+            <div class="alert-row">
               <span id="major-empty-notice-text">No active schedules found for this period.</span>
             </div>
-            <div id="major-empty-fallback-action" style="display: none; margin-top: 4px;">
-              <button type="button" id="btn-switch-period-fallback" class="btn btn-secondary btn-sm" style="font-weight: 600; cursor: pointer;">
-                <!-- Switch to Period X & Submit -->
-              </button>
+            <div id="major-empty-fallback-action" class="alert-action" style="display: none;">
+              <button type="button" id="btn-switch-period-fallback" class="btn btn-secondary btn-sm"></button>
             </div>
           </div>
         </div>
 
         <!-- Panel 1A: Paste HTML -->
-        <div id="panel-html" class="subtab-panel" style="display: none;">
+        <div id="panel-html" class="subtab-panel" role="tabpanel" style="display: none;">
+          <label for="html-input-text" class="form-label">Portal schedule HTML</label>
           <textarea id="html-input-text" class="textarea-input"
                     placeholder="Paste HTML schedule content from your college portal here..."
                     data-i18n-placeholder="htmlPlaceholder"></textarea>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; flex-wrap: wrap; gap: 10px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
+          <div class="panel-action-row">
+            <div class="panel-action-inline">
               <input type="file" id="input-html-file" accept=".html,.htm,.txt" style="display: none;" />
-              <button class="btn btn-secondary btn-sm" onclick="document.getElementById('input-html-file').click();">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('input-html-file').click();">
                 <span>Upload .HTML File</span>
               </button>
-              <span style="font-size: 0.8rem; color: var(--text-muted);">Paste the full portal page or the schedule &lt;table&gt;</span>
+              <span class="form-hint">Paste the full portal page or the schedule &lt;table&gt;</span>
             </div>
-            <button id="btn-parse-html" class="btn btn-primary" data-i18n="parseBtn">
+            <button type="button" id="btn-parse-html" class="btn btn-primary" data-i18n="parseBtn">
               <span>Parse &amp; Add Course</span>
             </button>
           </div>
         </div>
 
-        <!-- Panel 1B: Upload PDF Timetable -->
-        <div id="panel-pdf" class="subtab-panel" style="display: none;">
+        <!-- Panel 1B: Upload PDF -->
+        <div id="panel-pdf" class="subtab-panel" role="tabpanel" style="display: none;">
           <input type="file" id="input-schedule-pdf" accept=".pdf,application/pdf" style="display: none;" />
-          <div id="pdf-dropzone" class="dropzone" style="cursor: pointer;">
+          <div id="pdf-dropzone" class="dropzone" role="button" tabindex="0">
             <div class="dropzone-icon" aria-hidden="true">
-              <svg class="ui-icon ui-icon-lg" style="width: 32px; height: 32px; color: var(--accent-primary);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+              <svg class="ui-icon ui-icon-xl" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg>
             </div>
             <div class="dropzone-title" data-i18n="pdfDropzoneTitle">Drag &amp; drop your PDF timetable here, or click to browse</div>
             <div class="dropzone-subtitle" data-i18n="pdfDropzoneSub">Supports aSc Timetables &amp; AAST university schedule PDFs (all pages &amp; groups)</div>
           </div>
 
-          <div id="pdf-progress-container" style="display: none; margin-top: 14px;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 6px;">
+          <div id="pdf-progress-container" class="progress-block" style="display: none;">
+            <div class="progress-header">
               <span id="pdf-progress-text" data-i18n="pdfParsingPages">Extracting pages from PDF...</span>
-              <span id="pdf-progress-pct">0%</span>
+              <span id="pdf-progress-pct" class="mono-num">0%</span>
             </div>
-            <div style="width: 100%; height: 8px; background: var(--bg-tertiary); border-radius: 4px; overflow: hidden;">
-              <div id="pdf-progress-bar" style="width: 0%; height: 100%; background: var(--accent-primary); transition: width 0.2s;"></div>
+            <div class="progress-track">
+              <div id="pdf-progress-bar" class="progress-fill" style="width: 0%;"></div>
             </div>
           </div>
 
-          <!-- Fallback: Collapsible Text / OCR Paste -->
-          <div style="margin-top: 14px;">
-            <button type="button" id="btn-toggle-pdf-text" class="btn btn-secondary btn-sm" style="font-size: 0.82rem;">
+          <div class="pdf-fallback-block">
+            <button type="button" id="btn-toggle-pdf-text" class="btn btn-secondary btn-sm">
               <span data-i18n="togglePdfText">Paste copied text / OCR from PDF</span>
             </button>
-            <div id="pdf-text-container" style="display: none; margin-top: 10px;">
+            <div id="pdf-text-container" class="pdf-text-drawer" style="display: none;">
+              <label for="pdf-input-text" class="form-label">Copied PDF timetable text</label>
               <textarea id="pdf-input-text" class="textarea-input" rows="5"
                         placeholder="Paste copied text or OCR output from the PDF timetable here..."
                         data-i18n-placeholder="pdfTextPlaceholder"></textarea>
-              <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
-                <button id="btn-parse-pdf-text" class="btn btn-primary btn-sm" data-i18n="parsePdfTextBtn">
+              <div class="panel-action-end">
+                <button type="button" id="btn-parse-pdf-text" class="btn btn-primary btn-sm" data-i18n="parsePdfTextBtn">
                   <span>Parse PDF Text</span>
                 </button>
               </div>
@@ -296,12 +297,12 @@
           </div>
         </div>
 
-        <!-- Panel 1C: Upload Schedule Photo -->
-        <div id="panel-image" class="subtab-panel" style="display: none;">
+        <!-- Panel 1C: Upload Photo -->
+        <div id="panel-image" class="subtab-panel" role="tabpanel" style="display: none;">
           <input type="file" id="input-schedule-image" accept="image/*" style="display: none;" />
-          <div id="image-dropzone" class="dropzone">
+          <div id="image-dropzone" class="dropzone" role="button" tabindex="0">
             <div class="dropzone-icon" aria-hidden="true">
-              <svg class="ui-icon ui-icon-lg" style="width: 32px; height: 32px; color: var(--accent-primary);" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+              <svg class="ui-icon ui-icon-xl" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
             </div>
             <div class="dropzone-title" data-i18n="dropzoneTitle">Drag &amp; drop schedule photo here, or click to browse</div>
             <div class="dropzone-subtitle" data-i18n="dropzoneSub">Supports PNG and JPG screenshots of schedule tables</div>
@@ -309,168 +310,150 @@
         </div>
       </div>
 
-      <!-- Added Courses List -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+      <!-- Selected Semester Courses Roster -->
+      <section class="roster-section" aria-label="Selected semester courses">
+        <div class="section-bar">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
               <span data-i18n="registeredCoursesTitle">Your Selected Semester Courses</span>
-            </div>
-            <div class="card-subtitle">
+            </h2>
+            <p class="card-subtitle" data-i18n="registeredCoursesSubtitle">
               Review your added subjects, available class groups, and assigned professors
-            </div>
+            </p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button id="btn-fresh-start" class="btn btn-outline btn-sm" onclick="App.clearCacheAndReset()" title="Reset everything to fresh default state">
+          <div class="section-bar-actions">
+            <button type="button" id="btn-fresh-start" class="btn btn-outline btn-sm" onclick="App.clearCacheAndReset()" title="Reset everything to fresh default state">
               <span data-i18n="freshStartBtn">Reset All</span>
             </button>
-            <button id="btn-clear-courses" class="btn btn-outline btn-sm" style="color: var(--danger);" data-i18n="clearAllCourses">
+            <button type="button" id="btn-clear-courses" class="btn btn-outline btn-danger-outline btn-sm" data-i18n="clearAllCourses">
               Clear Courses
             </button>
-            <button id="btn-find-schedules" class="btn btn-primary btn-cta">
-              <svg class="ui-icon" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+            <button type="button" id="btn-find-schedules" class="btn btn-primary btn-cta">
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><path d="M9 15l2 2 4-4"></path></svg>
               <span data-i18n="findSchedulesBtn">Find Best Schedules</span>
             </button>
           </div>
         </div>
 
-        <div id="courses-list-container" class="courses-grid">
-          <!-- Populated by JavaScript -->
-        </div>
-      </div>
+        <div id="courses-list-container" class="courses-grid"></div>
+      </section>
     </section>
 
-    <!-- TAB 2: DOCTOR PREFERENCES & GOALS -->
-    <section id="tab-preferences" class="tab-content" style="display: none;">
-      <!-- Target Free Days Card -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title" data-i18n="freeDaysTitle">Target Campus Days Off</div>
-            <div class="card-subtitle" data-i18n="freeDaysDesc">Select the days you prefer to keep completely free from university classes</div>
-          </div>
-        </div>
-
-        <div class="free-days-selector" style="margin-top: 6px;">
-          <div class="day-chip" data-day="Saturday">Saturday</div>
-          <div class="day-chip" data-day="Sunday">Sunday</div>
-          <div class="day-chip" data-day="Monday">Monday</div>
-          <div class="day-chip" data-day="Tuesday">Tuesday</div>
-          <div class="day-chip" data-day="Wednesday">Wednesday</div>
-          <div class="day-chip" data-day="Thursday">Thursday</div>
-        </div>
-      </div>
-
-      <!-- Prohibited / Blocked Times Card -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <span data-i18n="blockedTimesTitle">Block Busy Hours &amp; Training Slots</span>
-            </div>
-            <div class="card-subtitle" data-i18n="blockedTimesDesc">
-              Click any period below to block it. The optimizer guarantees zero classes will be scheduled in blocked slots.
+    <!-- TAB 2: PROFESSORS & FREE DAYS -->
+    <section id="tab-preferences" class="tab-content" style="display: none;" aria-label="Professors and Free Days">
+      <div class="constraints-layout">
+        <!-- Days Off & Blocked Painter -->
+        <div class="workspace-panel">
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <h2 class="card-title" data-i18n="freeDaysTitle">Target Campus Days Off</h2>
+              <p class="card-subtitle" data-i18n="freeDaysDesc">Select the days you prefer to keep completely free from university classes</p>
             </div>
           </div>
-          <div class="blocked-presets-row">
-            <button class="btn btn-secondary btn-sm" onclick="App.applyBlockedPreset('evenings')">
-              <span data-i18n="presetEvenings">Block After 4 PM</span>
-            </button>
-            <button class="btn btn-outline btn-sm" style="color: var(--danger);" onclick="App.applyBlockedPreset('clear')">
-              <span data-i18n="presetClearBlocked">Clear All Blocked Slots</span>
-            </button>
-            <button class="btn btn-outline btn-sm" onclick="App.clearPreferencesAndBlocked()" title="Reset doctor preferences, free days and blocked slots">
-              <span>🔄</span> <span data-i18n="resetAllPrefsBtn">Reset Preferences & Blocked Slots</span>
-            </button>
-          </div>
-        </div>
 
-        <!-- Mobile Swipe Helper Hint -->
-        <div class="mobile-scroll-hint">
-          <span>👈</span> <span data-i18n="mobileSwipeHint">Swipe horizontally to view all periods (8:30 AM - 8:30 PM) 👈👉</span> <span>👉</span>
-        </div>
-
-        <!-- Interactive Painter Grid (8:30 AM - 8:30 PM) -->
-        <div class="blocked-painter-scroll">
-          <div id="blocked-painter-grid" class="blocked-painter-grid">
-            <!-- Rendered by JavaScript -->
+          <div class="free-days-selector" role="group" aria-label="Target free days">
+            <button type="button" class="day-chip" data-day="Saturday" data-i18n="daySat" aria-pressed="false">Saturday</button>
+            <button type="button" class="day-chip" data-day="Sunday" data-i18n="daySun" aria-pressed="false">Sunday</button>
+            <button type="button" class="day-chip" data-day="Monday" data-i18n="dayMon" aria-pressed="false">Monday</button>
+            <button type="button" class="day-chip" data-day="Tuesday" data-i18n="dayTue" aria-pressed="false">Tuesday</button>
+            <button type="button" class="day-chip" data-day="Wednesday" data-i18n="dayWed" aria-pressed="false">Wednesday</button>
+            <button type="button" class="day-chip" data-day="Thursday" data-i18n="dayThu" aria-pressed="false">Thursday</button>
           </div>
-        </div>
 
-        <!-- Active Blocked Chips List -->
-        <div style="margin-top: 14px;">
-          <div style="font-size: 0.85rem; font-weight: 700; margin-bottom: 6px;">
-            <span>Active Prohibited Slots:</span>
-          </div>
-          <div id="blocked-chips-container" class="blocked-presets-row">
-            <!-- Rendered by JavaScript -->
-          </div>
-        </div>
-      </div>
+          <div class="section-divider"></div>
 
-      <!-- Doctor Selection per Course -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title" data-i18n="doctorPrefTitle">Rank Preferred Professors &amp; Exclude Unwanted Instructors</div>
-            <div class="card-subtitle" data-i18n="doctorPrefDesc">
-              Mark Favorite to prioritize a professor, triple-click Favorite to mandate them across all results, or click Avoid to exclude them completely
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <h2 class="card-title">
+                <span data-i18n="blockedTimesTitle">Block Busy Hours &amp; Training Slots</span>
+              </h2>
+              <p class="card-subtitle" data-i18n="blockedTimesDesc">
+                Click any period below to block it. The optimizer guarantees zero classes will be scheduled in blocked slots.
+              </p>
+            </div>
+            <div class="blocked-presets-row">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="App.applyBlockedPreset('evenings')">
+                <span data-i18n="presetEvenings">Block After 4 PM</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-danger-outline btn-sm" onclick="App.applyBlockedPreset('clear')">
+                <span data-i18n="presetClearBlocked">Clear All Blocked Slots</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="App.clearPreferencesAndBlocked()" title="Reset doctor preferences, free days and blocked slots">
+                <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>
+                <span data-i18n="resetAllPrefsBtn">Reset Preferences &amp; Blocked Slots</span>
+              </button>
             </div>
           </div>
+
+          <div class="mobile-scroll-hint">
+            <span data-i18n="mobileSwipeHint">Swipe horizontally to view all periods (8:30 AM - 8:30 PM)</span>
+          </div>
+
+          <div class="blocked-painter-scroll">
+            <div id="blocked-painter-grid" class="blocked-painter-grid"></div>
+          </div>
+
+          <div class="blocked-active-strip">
+            <div class="blocked-active-heading" data-i18n="activeBlockedTitle">Active Prohibited Slots</div>
+            <div id="blocked-chips-container" class="blocked-presets-row"></div>
+          </div>
         </div>
 
-        <!-- Strict Doctor Mode (Exhaustive Search) Toggle Box -->
-        <div class="strict-mode-card" style="margin: 0 0 18px 0; background: var(--accent-subtle); border: 1px solid var(--accent-primary); border-radius: var(--radius-md); padding: 14px 18px;">
-          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
-            <div style="flex: 1; min-width: 240px;">
-              <label for="check-strict-doctor-combinations" style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.96rem; color: var(--text-primary); margin-bottom: 4px;">
+        <!-- Professor Preferences -->
+        <div class="workspace-panel">
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <h2 class="card-title" data-i18n="doctorPrefTitle">Rank Preferred Professors &amp; Exclude Unwanted Instructors</h2>
+              <p class="card-subtitle" data-i18n="doctorPrefDesc">
+                Mark Favorite to prioritize a professor, triple-click Favorite to mandate them across all results, or click Avoid to exclude them completely
+              </p>
+            </div>
+          </div>
+
+          <div class="strict-mode-card">
+            <div class="strict-mode-copy">
+              <label for="check-strict-doctor-combinations" class="strict-mode-label">
                 <span data-i18n="strictDoctorModeTitle">Strict Professor Enforcement</span>
               </label>
-              <div style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45;" data-i18n="strictDoctorModeDesc">
+              <p class="strict-mode-desc" data-i18n="strictDoctorModeDesc">
                 Verifies all valid combinations to guarantee zero avoided professors and enforce mandated instructors.
-              </div>
+              </p>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; padding-top: 2px;">
-              <input type="checkbox" id="check-strict-doctor-combinations" class="custom-toggle-checkbox" style="width: 20px; height: 20px; cursor: pointer; accent-color: var(--accent-primary);" checked />
-              <label for="check-strict-doctor-combinations" id="label-strict-doctor-toggle" style="cursor: pointer; font-size: 0.85rem; font-weight: 700; color: var(--accent-primary);" data-i18n="strictDoctorToggleLabel">Active</label>
+            <div class="strict-mode-control">
+              <input type="checkbox" id="check-strict-doctor-combinations" class="custom-toggle-checkbox" checked />
+              <label for="check-strict-doctor-combinations" id="label-strict-doctor-toggle" class="strict-mode-state" data-i18n="strictDoctorToggleLabel">Active (Strict)</label>
             </div>
           </div>
-        </div>
 
-        <div id="doctor-preferences-container">
-          <!-- Populated by JavaScript -->
+          <div id="doctor-preferences-container"></div>
         </div>
       </div>
 
-      <!-- Mobile & Quick Bottom CTA to Solve -->
-      <div style="margin-top: 14px; margin-bottom: 24px;">
-        <button class="btn btn-primary btn-cta" style="width: 100%; justify-content: center; padding: 14px; font-size: 1.02rem; font-weight: 700;" onclick="App.findSchedules()">
-          <svg class="ui-icon" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+      <div class="solve-bar">
+        <button type="button" class="btn btn-primary btn-cta btn-lg solve-bar-btn" onclick="App.findSchedules()">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><path d="M9 15l2 2 4-4"></path></svg>
           <span data-i18n="findSchedulesBtn">Find Best Schedules</span>
         </button>
       </div>
     </section>
 
-    <!-- TAB 3: TIMETABLE RESULTS -->
-    <section id="tab-timetable" class="tab-content" style="display: none;">
-      <!-- Schedules Filter & Priorities Card -->
-      <div class="card timetable-filters-card" style="margin-bottom: 20px;">
-        <div class="card-header" style="margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
-          <div>
-            <div class="card-title">
+    <!-- TAB 3: GENERATED TIMETABLES -->
+    <section id="tab-timetable" class="tab-content" style="display: none;" aria-label="Generated Timetables">
+      <div class="workspace-panel timetable-filters-card">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
               <span data-i18n="schedulesFilterTitle">Filter by Max Campus Days, Gaps &amp; Ranking Goal</span>
-            </div>
-            <div class="card-subtitle" data-i18n="schedulesFilterDesc">
+            </h2>
+            <p class="card-subtitle" data-i18n="schedulesFilterDesc">
               Set strict limits for campus attendance days, gap periods, and daily class load
-            </div>
+            </p>
           </div>
-          <button class="btn btn-outline btn-xs" onclick="App.resetTimetableFilters()" data-i18n="resetFiltersBtn">
+          <button type="button" class="btn btn-outline btn-xs" onclick="App.resetTimetableFilters()" data-i18n="resetFiltersBtn">
             Reset Filters
           </button>
         </div>
 
-        <!-- Hard Filters Grid -->
         <div class="filters-grid">
           <div class="filter-group">
             <label for="filter-max-days" class="filter-label">
@@ -531,11 +514,8 @@
           </div>
         </div>
 
-        <!-- 4 Preset Choices Row -->
-        <div style="margin-top: 16px;">
-          <div style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;" data-i18n="rankingPresetLabel">
-            Ranking Goal
-          </div>
+        <div class="ranking-preset-block">
+          <div class="ranking-preset-label" data-i18n="rankingPresetLabel">Ranking Goal</div>
           <div class="preset-checkboxes-row">
             <label class="preset-choice-card" id="preset-card-minimum_days">
               <input type="radio" name="ranking-preset" value="minimum_days" onchange="App.handlePresetChange('minimum_days')" />
@@ -564,435 +544,363 @@
           </div>
         </div>
 
-        <!-- Filter Diagnostic Warning Banner (shown when 0 match) -->
-        <div id="filter-mismatch-banner" class="filter-mismatch-banner" style="display: none; margin-top: 14px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-            <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; color: #EF4444; font-size: 0.95rem;">
+        <div id="filter-mismatch-banner" class="filter-mismatch-banner" style="display: none;">
+          <div class="filter-mismatch-top">
+            <div class="filter-mismatch-title">
               <span data-i18n="filterMismatchBannerTitle">Filter Conflict: Showing 1 Unfiltered Schedule for Inspection</span>
             </div>
-            <button class="btn btn-outline btn-xs" onclick="App.resetTimetableFilters()" data-i18n="resetFiltersBtn">Reset Filters</button>
+            <button type="button" class="btn btn-outline btn-xs" onclick="App.resetTimetableFilters()" data-i18n="resetFiltersBtn">Reset Filters</button>
           </div>
-          <div id="filter-mismatch-diagnostics" class="filter-violations-list" style="margin-top: 8px;">
-            <!-- Populated dynamically -->
-          </div>
+          <div id="filter-mismatch-diagnostics" class="filter-violations-list"></div>
         </div>
       </div>
 
-      <!-- Solution Navigation Carousel -->
+      <!-- Ranked Solutions Strip -->
       <div class="solutions-nav-container">
         <div class="solutions-nav-header">
-          <div style="font-weight: 700; font-size: 1rem; color: var(--text-primary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div class="solutions-nav-title">
             <span data-i18n="rankedOptionsTitle">Ranked Clash-Free Timetables</span>
-            <span class="keyboard-nav-hint" title="Use keyboard arrow keys (← / →) to switch schedules">
-              <kbd>←</kbd> <kbd>→</kbd> <span data-i18n="arrowKeysHint">Arrow keys</span>
+            <span class="keyboard-nav-hint" title="Use keyboard arrow keys to switch schedules">
+              <kbd>&larr;</kbd> <kbd>&rarr;</kbd> <span data-i18n="arrowKeysHint">Arrow keys</span>
             </span>
           </div>
           <div class="solutions-nav-controls">
-            <button type="button" id="btn-prev-schedule" class="btn btn-outline btn-xs" onclick="App.prevSchedule()" title="Previous Schedule (←)" disabled>
-              <span>◀</span> <span class="arrow-btn-text" data-i18n="prevSchedule">Previous</span>
+            <button type="button" id="btn-prev-schedule" class="btn btn-outline btn-xs" onclick="App.prevSchedule()" title="Previous Schedule" disabled>
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+              <span class="arrow-btn-text" data-i18n="prevSchedule">Previous</span>
             </button>
             <span id="schedule-counter-badge" class="schedule-counter-badge">1 / 1</span>
-            <button type="button" id="btn-next-schedule" class="btn btn-outline btn-xs" onclick="App.nextSchedule()" title="Next Schedule (→)" disabled>
-              <span class="arrow-btn-text" data-i18n="nextSchedule">Next</span> <span>▶</span>
+            <button type="button" id="btn-next-schedule" class="btn btn-outline btn-xs" onclick="App.nextSchedule()" title="Next Schedule" disabled>
+              <span class="arrow-btn-text" data-i18n="nextSchedule">Next</span>
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
             <div class="schedule-jump-wrapper" title="Enter schedule number to jump directly">
               <span class="jump-icon" aria-hidden="true">#</span>
               <input type="number" id="schedule-jump-input" class="schedule-jump-input" min="1" max="1" value="1"
-                     placeholder="#"
-                     title="Enter schedule # to jump (press Enter)"
-                     aria-label="Enter schedule number"
+                     title="Enter schedule number to jump"
+                     aria-label="Jump to schedule number"
                      onchange="App.jumpToSchedule(this.value)"
                      onkeydown="if(event.key==='Enter'){App.jumpToSchedule(this.value); this.blur();}">
             </div>
           </div>
         </div>
-        <div id="solutions-chips-container" class="solutions-chips-wrapper">
-          <!-- Populated by JavaScript -->
-        </div>
+        <div id="solutions-chips-container" class="solutions-chips-wrapper"></div>
       </div>
 
-      <!-- Solution Summary Box -->
-      <div id="solution-summary-container">
-        <!-- Populated by JavaScript -->
-      </div>
+      <div id="solution-summary-container"></div>
 
-      <!-- Interactive Timetable Grid Card -->
-      <div class="card" id="timetable-card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <span id="timetable-matrix-title">Weekly Timetable Matrix (8:30 AM – 8:30 PM)</span>
-            </div>
-            <div class="card-subtitle">
-              6-period schedule displaying assigned course groups, lecture professors, rooms, and break intervals
-            </div>
+      <!-- Weekly Timetable Matrix -->
+      <div class="workspace-panel" id="timetable-card">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
+              <span id="timetable-matrix-title">Weekly Timetable Matrix (8:30 AM - 8:30 PM)</span>
+            </h2>
+            <p class="card-subtitle" data-i18n="timetableMatrixSubtitle">
+              6-period schedule displaying assigned course groups, professors, and break intervals
+            </p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button id="btn-ramadan-time-timetable" type="button" class="btn btn-outline btn-sm btn-ramadan-toggle" onclick="App.toggleRamadanTime()" title="Switch period times from 8:30 AM (2h) to Ramadan Time: 9:00 AM start & 1-hour lectures" aria-pressed="false">
-              <svg class="ui-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          <div class="section-bar-actions">
+            <button id="btn-ramadan-time-timetable" type="button" class="btn btn-outline btn-sm btn-ramadan-toggle" onclick="App.toggleRamadanTime()" title="Switch period times from 8:30 AM (2h) to Ramadan Time: 9:00 AM start &amp; 1-hour lectures" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
               <span data-i18n="ramadanTimeBtn">Ramadan Time</span>
             </button>
-            <button id="btn-export-txt" class="btn btn-secondary btn-sm" data-i18n="exportTxt">
+            <button type="button" id="btn-export-txt" class="btn btn-secondary btn-sm" data-i18n="exportTxt">
               <span>Export TXT</span>
             </button>
-            <button id="btn-export-png" class="btn btn-secondary btn-sm" data-i18n="exportPng">
+            <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm" data-i18n="exportCsv">
+              <span>Export CSV</span>
+            </button>
+            <button type="button" id="btn-export-png" class="btn btn-secondary btn-sm" data-i18n="exportPng">
               <span>Export PNG</span>
             </button>
-            <button id="btn-export-ics" class="btn btn-secondary btn-sm" data-i18n="exportIcs">
+            <button type="button" id="btn-export-ics" class="btn btn-secondary btn-sm" data-i18n="exportIcs">
               <span>Calendar (.ics)</span>
             </button>
-            <button id="btn-print" class="btn btn-primary btn-sm" data-i18n="printSchedule">
+            <button type="button" id="btn-share-schedule" class="btn btn-outline btn-sm" title="Copy shareable link to this schedule">
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+              <span data-i18n="shareScheduleBtn">Share</span>
+            </button>
+            <button type="button" id="btn-print" class="btn btn-primary btn-sm" data-i18n="printSchedule">
               <span>Print Timetable</span>
             </button>
           </div>
         </div>
 
-        <!-- Mobile Swipe Helper Hint -->
-        <div class="mobile-scroll-hint">
-          <span>👈</span> <span data-i18n="mobileSwipeHint">Swipe horizontally to view all periods (8:30 AM - 8:30 PM) 👈👉</span> <span>👉</span>
-        </div>
-
-        <!-- Render Target for Timetable Grid -->
-        <div id="timetable-render-container">
-          <!-- Populated by JavaScript -->
-        </div>
+        <div id="timetable-render-container"></div>
       </div>
 
-      <!-- Backup / Export JSON -->
-      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+      <div class="backup-actions-bar">
         <input type="file" id="input-json-file" accept=".json" style="display: none;" />
-        <button id="btn-import-json" class="btn btn-outline btn-sm" data-i18n="importJson">
-          <span>📥</span> <span>Import Courses (JSON)</span>
+        <button type="button" id="btn-import-json" class="btn btn-outline btn-sm" data-i18n="importJson">
+          <span>Import Courses (JSON)</span>
         </button>
-        <button id="btn-export-json" class="btn btn-outline btn-sm" data-i18n="exportJson">
-          <span>💾</span> <span>Save Courses (JSON)</span>
+        <button type="button" id="btn-export-json" class="btn btn-outline btn-sm" data-i18n="exportJson">
+          <span>Save Courses (JSON)</span>
         </button>
       </div>
     </section>
 
-    <!-- TAB 4: MANUAL MODE -->
-    <section id="tab-manual" class="tab-content" style="display: none;">
-      <!-- Dashboard & Instructions -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <span>🛠️</span> <span data-i18n="manualTitle">Manual Schedule Builder</span>
-            </div>
-            <div class="card-subtitle" data-i18n="manualSubtitle">
+    <!-- TAB 4: MANUAL BUILDER -->
+    <section id="tab-manual" class="tab-content" style="display: none;" aria-label="Manual Schedule Builder">
+      <div class="workspace-panel">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
+              <span data-i18n="manualTitle">Manual Schedule Builder</span>
+            </h2>
+            <p class="card-subtitle" data-i18n="manualSubtitle">
               Select your favorite doctors to see all their groups, pick groups manually, and build your custom schedule with instant clash detection.
-            </div>
+            </p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button id="btn-clear-manual" class="btn btn-outline btn-sm" style="color: var(--danger);" data-i18n="clearManualSchedule">
-              <span>🔄</span> <span>Reset Schedule</span>
+          <div class="section-bar-actions">
+            <button type="button" id="btn-clear-manual" class="btn btn-outline btn-danger-outline btn-sm" data-i18n="clearManualSchedule">
+              <span>Reset Schedule</span>
             </button>
-            <button id="btn-apply-manual-to-opt" class="btn btn-primary btn-sm" data-i18n="viewInTimetable">
-              <span>🗓️</span> <span>View in Timetable Results</span>
+            <button type="button" id="btn-apply-manual-to-opt" class="btn btn-primary btn-sm" data-i18n="viewInTimetable">
+              <span>View in Timetable Results</span>
             </button>
           </div>
         </div>
 
-        <!-- Real-time Status / Conflict Banner -->
-        <div id="manual-status-banner" class="manual-status-banner">
-          <!-- Populated by JavaScript -->
-        </div>
+        <div id="manual-status-banner" class="manual-status-banner"></div>
       </div>
 
-      <!-- Doctor Explorer & Group Finder Card -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <span>👨‍🏫</span> <span data-i18n="manualDocSearchTitle">Explore by Doctor / Professor</span>
-            </div>
-            <div class="card-subtitle" data-i18n="manualDocSearchDesc">
+      <div class="workspace-panel">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
+              <span data-i18n="manualDocSearchTitle">Explore by Doctor / Professor</span>
+            </h2>
+            <p class="card-subtitle" data-i18n="manualDocSearchDesc">
               Choose any doctor to reveal all their lecture groups, days, times, and quickly add them to your schedule
-            </div>
+            </p>
           </div>
         </div>
 
         <div class="manual-doctor-controls">
-          <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end;">
-            <div style="flex: 1; min-width: 260px;">
-              <label for="manual-doctor-select" style="font-size: 0.85rem; font-weight: 700; margin-bottom: 6px; display: block;" data-i18n="selectDoctorLabel">
+          <div class="manual-doctor-fields">
+            <div class="form-group">
+              <label for="manual-doctor-select" class="form-label" data-i18n="selectDoctorLabel">
                 Select Doctor / Professor:
               </label>
-              <select id="manual-doctor-select" class="select-input" style="width: 100%; padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); font-size: 0.95rem;">
+              <select id="manual-doctor-select" class="select-input">
                 <option value="">-- Choose a doctor to view their groups --</option>
               </select>
             </div>
 
-            <div style="flex: 1; min-width: 220px;">
-              <label for="manual-doctor-search-input" style="font-size: 0.85rem; font-weight: 700; margin-bottom: 6px; display: block;" data-i18n="searchDoctorLabel">
+            <div class="form-group">
+              <label for="manual-doctor-search-input" class="form-label" data-i18n="searchDoctorLabel">
                 Or Search Doctor / Course:
               </label>
-              <input type="text" id="manual-doctor-search-input" class="text-input" placeholder="Search doctor or course..." style="width: 100%; padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); font-size: 0.95rem;" />
+              <input type="text" id="manual-doctor-search-input" class="text-input" placeholder="Search doctor or course..." />
             </div>
           </div>
 
-          <!-- Doctor's Groups Showcase Container -->
-          <div id="manual-doctor-groups-container" style="margin-top: 16px;">
-            <!-- Rendered by JavaScript: Cards of groups taught by the chosen doctor -->
-          </div>
+          <div id="manual-doctor-groups-container" class="manual-doctor-groups-wrap"></div>
         </div>
       </div>
 
-      <!-- Course-by-Course Group Selector Card -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <span>📚</span> <span data-i18n="manualCourseGroupsTitle">Course Groups & Instant Conflict Checker</span>
-            </div>
-            <div class="card-subtitle" data-i18n="manualCourseGroupsDesc">
+      <div class="workspace-panel">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
+              <span data-i18n="manualCourseGroupsTitle">Course Groups &amp; Instant Conflict Checker</span>
+            </h2>
+            <p class="card-subtitle" data-i18n="manualCourseGroupsDesc">
               Pick one group for each course. Groups with time clashes with your current picks will be highlighted in red.
-            </div>
+            </p>
           </div>
         </div>
 
-        <!-- Doctor Visibility Filter & Independent Doctor/TA Customization Bar -->
-        <div class="manual-filter-bar" style="margin-bottom: 16px; display: flex; flex-direction: column; gap: 12px; background: var(--bg-secondary); padding: 14px 18px; border-radius: var(--radius-md); border: 1px solid var(--border-color);">
-          <!-- Toggle 1: Hide Avoided Doctors -->
-          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-            <label for="check-manual-hide-avoided" style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.92rem; color: var(--text-primary); margin: 0;">
-              <input type="checkbox" id="check-manual-hide-avoided" style="width: 18px; height: 18px; cursor: pointer; accent-color: var(--accent-primary);" checked onchange="App.toggleManualHideAvoided(this.checked)" />
-              <span data-i18n="manualHideAvoidedLabel">🚫 Hide Avoided Doctors & Focus Mandated</span>
+        <div class="manual-filter-bar">
+          <div class="manual-filter-row">
+            <label for="check-manual-hide-avoided" class="checkbox-label">
+              <input type="checkbox" id="check-manual-hide-avoided" class="custom-toggle-checkbox" checked onchange="App.toggleManualHideAvoided(this.checked)" />
+              <span data-i18n="manualHideAvoidedLabel">Hide Avoided Doctors &amp; Keep Only Mandated Doctors (When Set)</span>
             </label>
-            <span style="font-size: 0.8rem; color: var(--text-muted);" data-i18n="manualHideAvoidedDesc">
-              Groups with avoided doctors (🚫) are hidden; subjects with mandatory doctors (🌟🔒) show only mandatory groups.
+            <span class="form-hint" data-i18n="manualHideAvoidedDesc">
+              Groups with avoided doctors are hidden; subjects with mandatory doctors show only mandatory groups.
             </span>
           </div>
 
-          <div style="height: 1px; background: var(--border-color); opacity: 0.5;"></div>
+          <div class="manual-filter-divider"></div>
 
-          <!-- Toggle 2: Customize Doctor, Section & Lab Checkbox (Default: UNCHECKED) -->
-          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-            <label for="check-manual-customize-doc-ta" style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.92rem; color: var(--accent-primary); margin: 0;">
-              <input type="checkbox" id="check-manual-customize-doc-ta" style="width: 18px; height: 18px; cursor: pointer; accent-color: var(--accent-primary);" onchange="App.toggleManualCustomizeDocTA(this.checked)" />
-              <span data-i18n="manualCustomizeDocTALabel">🔀 Customize Doctor, Section &amp; Lab Independently</span>
+          <div class="manual-filter-row">
+            <label for="check-manual-customize-doc-ta" class="checkbox-label checkbox-label-accent">
+              <input type="checkbox" id="check-manual-customize-doc-ta" class="custom-toggle-checkbox" onchange="App.toggleManualCustomizeDocTA(this.checked)" />
+              <span data-i18n="manualCustomizeDocTALabel">Customize Doctor, Section &amp; Lab Independently</span>
             </label>
-            <span style="font-size: 0.8rem; color: var(--text-muted);" data-i18n="manualCustomizeDocTADesc">
+            <span class="form-hint" data-i18n="manualCustomizeDocTADesc">
               Click a Doctor, Section, or Lab to add each to the timetable independently, or select the entire group together.
             </span>
           </div>
         </div>
 
-        <div id="manual-courses-picker-container" class="manual-courses-list">
-          <!-- Rendered by JavaScript: List of courses with their groups -->
-        </div>
+        <div id="manual-courses-picker-container" class="manual-courses-list"></div>
       </div>
 
-      <!-- Live Custom Timetable Card -->
-      <div class="card" id="manual-timetable-card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <span>📅</span> <span data-i18n="manualTimetableTitle">Your Custom Timetable Preview</span>
-            </div>
-            <div class="card-subtitle" data-i18n="manualTimetableDesc">
+      <div class="workspace-panel" id="manual-timetable-card">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="card-title">
+              <span data-i18n="manualTimetableTitle">Your Custom Timetable Preview</span>
+            </h2>
+            <p class="card-subtitle" data-i18n="manualTimetableDesc">
               Interactive schedule (8:30 AM - 8:30 PM) showing your custom selections and any time overlaps
-            </div>
+            </p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button id="btn-manual-export-txt" class="btn btn-secondary btn-sm" data-i18n="exportTxt">
-              <span>📄</span> <span>Export TXT</span>
+          <div class="section-bar-actions">
+            <button type="button" id="btn-manual-export-txt" class="btn btn-secondary btn-sm" data-i18n="exportTxt">
+              <span>Export TXT</span>
             </button>
-            <button id="btn-manual-export-png" class="btn btn-secondary btn-sm" data-i18n="exportPng">
-              <span>🖼️</span> <span>Export PNG</span>
+            <button type="button" id="btn-manual-export-csv" class="btn btn-secondary btn-sm" data-i18n="exportCsv">
+              <span>Export CSV</span>
             </button>
-            <button id="btn-manual-export-ics" class="btn btn-secondary btn-sm" data-i18n="exportIcs">
-              <span>📲</span> <span>Google Calendar (.ics)</span>
+            <button type="button" id="btn-manual-export-png" class="btn btn-secondary btn-sm" data-i18n="exportPng">
+              <span>Export PNG</span>
             </button>
-            <button id="btn-manual-print" class="btn btn-primary btn-sm" data-i18n="printSchedule">
-              <span>🖨️</span> <span>Print Timetable</span>
+            <button type="button" id="btn-manual-export-ics" class="btn btn-secondary btn-sm" data-i18n="exportIcs">
+              <span>Calendar (.ics)</span>
+            </button>
+            <button type="button" id="btn-manual-share-schedule" class="btn btn-outline btn-sm" title="Copy shareable link to this schedule">
+              <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+              <span data-i18n="shareScheduleBtn">Share</span>
+            </button>
+            <button type="button" id="btn-manual-print" class="btn btn-primary btn-sm" data-i18n="printSchedule">
+              <span>Print Timetable</span>
             </button>
           </div>
         </div>
 
-        <!-- Mobile Scroll Hint -->
-        <div class="mobile-scroll-hint">
-          <span>👈</span> <span data-i18n="mobileSwipeHint">Swipe horizontally to view all periods (8:30 AM - 8:30 PM) 👈👉</span> <span>👉</span>
-        </div>
-
-        <!-- Render Target for Custom Timetable Grid -->
-        <div id="manual-timetable-render-container">
-          <!-- Populated by JavaScript -->
-        </div>
+        <div id="manual-timetable-render-container"></div>
       </div>
     </section>
-
   </main>
 
-  <!-- Footer -->
   <footer class="app-footer">
-    <div class="footer-stats-box" onclick="if(window.SiteAnalytics)SiteAnalytics.openStatsModal()" title="Live Users & Traffic (Click for details)" role="button" tabindex="0">
-      <div class="stat-bubble live-bubble">
-        <span class="live-dot-pulse"></span>
-        <span class="stat-num" id="footer-active-count">1</span>
-        <span class="stat-label" data-i18n="activeUsersNow">Active Users Online</span>
-      </div>
-      <div class="stat-bubble total-bubble">
-        <span class="stat-icon">👥</span>
-        <span class="stat-num" id="footer-total-count">--</span>
-        <span class="stat-label" data-i18n="totalVisitors">Total Visits</span>
-      </div>
-    </div>
+    <div class="footer-inner">
+      <button type="button" class="footer-stats-box" onclick="if(window.SiteAnalytics)SiteAnalytics.openStatsModal()" title="View live presence and session traffic">
+        <span class="stat-bubble live-bubble">
+          <span class="live-dot-pulse" aria-hidden="true"></span>
+          <span class="stat-num" id="footer-active-count">1</span>
+          <span class="stat-label" data-i18n="activeUsersNow">Active Users Online</span>
+        </span>
+        <span class="stat-sep" aria-hidden="true"></span>
+        <span class="stat-bubble total-bubble">
+          <span class="stat-num" id="footer-total-count">--</span>
+          <span class="stat-label" data-i18n="totalVisitors">Total Visits</span>
+        </span>
+      </button>
 
-    <div class="dev-prayer-box" style="display: none;">
-      <span class="dev-secret-link" onclick="if(window.SiteTelemetry)SiteTelemetry.openAdminModal();" title="Developer Admin Portal & Reset Sheet (Ctrl+Shift+D)" style="opacity: 0.55; font-size: 0.78rem; cursor: pointer; margin-inline-start: 8px; transition: opacity 0.2s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.55'">🔐</span>
+      <div class="footer-meta">
+        <p class="dev-subtext">صُنع بحب لمساعدة طلاب الجامعات في تنظيم أفضل جدول دراسي بدون تعارض وبأقل فترات فراغ</p>
+        <div class="dev-prayer-box" style="display: none;">
+          <button type="button" class="dev-secret-link" onclick="if(window.SiteTelemetry)SiteTelemetry.openAdminModal();" title="Developer Admin Portal (Ctrl+Shift+D)" aria-label="Developer Admin Portal">Admin</button>
+        </div>
+      </div>
     </div>
-    <div class="dev-subtext">صُنع بحب لمساعدة طلاب الجامعات في تنظيم أفضل جدول دراسي بدون تعارض وبأقل فترات فراغ</div>
   </footer>
 
-  <!-- Guide / Tutorial Modal -->
-  <div id="guide-modal" class="modal-backdrop" style="display: none !important;" onclick="if(event.target===this){if(window.App&&window.App.closeGuideModal){App.closeGuideModal();}this.style.setProperty('display','none','important');}">
+  <!-- Guide Modal -->
+  <div id="guide-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="guide-modal-heading" style="display: none !important;" onclick="if(event.target===this){if(window.App&&window.App.closeGuideModal){App.closeGuideModal();}this.style.setProperty('display','none','important');}">
     <div class="modal-dialog guide-modal-dialog">
       <div class="modal-header">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 1.3rem;">📖</span>
-          <h3 class="modal-title" data-i18n="guideModalTitle" style="font-size: 1.15rem; font-weight: 800;">
-            Quick Guide: How to Use the Optimizer
-          </h3>
-        </div>
-        <button class="btn btn-outline btn-sm" onclick="if(window.App&&window.App.closeGuideModal){App.closeGuideModal();}var m=document.getElementById('guide-modal');if(m)m.style.setProperty('display','none','important');">✕</button>
+        <h3 id="guide-modal-heading" class="modal-title" data-i18n="guideModalTitle">Quick Guide: How to Use the Optimizer</h3>
+        <button type="button" class="btn btn-outline btn-icon btn-sm" aria-label="Close guide dialog" onclick="if(window.App&&window.App.closeGuideModal){App.closeGuideModal();}var m=document.getElementById('guide-modal');if(m)m.style.setProperty('display','none','important');">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
       </div>
       <div class="modal-body" id="guide-modal-body">
         <div class="guide-steps-container">
-          <!-- Step 1 -->
           <div class="guide-step-card">
             <div class="guide-step-badge">1</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>🏛️</span>
-                <span>Copy Schedule HTML from College Portal</span>
-              </div>
+              <div class="guide-step-title">Select Subjects from the Live Catalog or Portal HTML</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>Log in to your university portal (e.g. <strong>AASTMT Student Portal ➔ Schedule</strong>).</li>
-                  <li>Select your term and choose <strong>"Course Schedule (جدول مقرر)"</strong> to view all class groups.</li>
-                  <li>Select your Department and Subject (e.g. <strong>Applied Programming - ECE2102</strong>).</li>
-                  <li><strong>Right-click</strong> on the schedule table and select <strong>Inspect</strong> (or press <code>F12</code> / <code>Ctrl+Shift+I</code>).</li>
-                  <li>In the Elements DOM tree, right-click the <code>&lt;table&gt;</code> or the root <code>&lt;html&gt;</code> tag ➔ choose <strong>Copy ➔ Copy element</strong>.</li>
+                  <li>Use the global search bar on <strong>1. Select Subjects</strong> to add courses by code, title, or professor name.</li>
+                  <li>Or select your Faculty, Department, and Term to load your cohort subjects in one step.</li>
+                  <li>If your faculty is not listed, paste portal HTML, upload a PDF timetable, or upload a screenshot.</li>
                 </ul>
-                <div class="guide-pro-tip">
-                  💡 <strong>Pro Tip:</strong> You can copy the entire page HTML code (<code>Ctrl+A</code> then <code>Ctrl+C</code> in DevTools) and our smart parser will detect the schedule automatically!
-                </div>
               </div>
             </div>
           </div>
 
-          <!-- Step 2 -->
           <div class="guide-step-card">
             <div class="guide-step-badge">2</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>📥</span>
-                <span>Paste & Add Courses into the Optimizer</span>
-              </div>
+              <div class="guide-step-title">Set Free Days, Blocked Slots, and Professor Rankings</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>Return to Tab <strong>"1. Add Courses"</strong> here in the optimizer.</li>
-                  <li>Paste the copied HTML into the text box using <code>Ctrl + V</code>.</li>
-                  <li>Click the purple <strong>"Parse & Add Course"</strong> button.</li>
-                  <li>The app extracts all groups (B to L), lecture doctors with <code>Dr.</code> title, labs, and time periods!</li>
-                  <li>Repeat for the other courses you want to register this semester.</li>
+                  <li>Open <strong>2. Professors &amp; Free Days</strong> to mark preferred days off and click blocked periods on the 6-period grid.</li>
+                  <li>Mark Favorite to prioritize a professor, triple-click Favorite to mandate them, or choose Avoid to exclude them.</li>
                 </ul>
               </div>
             </div>
           </div>
 
-          <!-- Step 3 -->
           <div class="guide-step-card">
             <div class="guide-step-badge">3</div>
             <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>👨‍🏫</span>
-                <span>Set Busy Hours & Doctor Preferences</span>
-              </div>
+              <div class="guide-step-title">Compare Ranked Timetables and Export</div>
               <div class="guide-step-desc">
                 <ul>
-                  <li>Switch to Tab <strong>"2. Doctor & Goals"</strong>.</li>
-                  <li><strong>Block Busy Times:</strong> Click or drag across the weekly grid to prohibit slots (e.g. sports training on Saturday 8:30 AM or commutes). Zero classes will ever be placed there!</li>
-                  <li><strong>Rank Doctors:</strong> Lecture professors are highlighted in alphabetical order at the top with a <code>🎓 Doctor</code> badge. Click <strong>⭐ Favorite</strong> for preferred professors or <strong>🚫 Avoid</strong> to skip unwanted instructors.</li>
-                  <li><strong>Days Off:</strong> Select a target free day (e.g. Tuesday off) and set your gap minimization priority slider.</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          <!-- Step 4 -->
-          <div class="guide-step-card">
-            <div class="guide-step-badge">4</div>
-            <div class="guide-step-content">
-              <div class="guide-step-title">
-                <span>⚡</span>
-                <span>Generate & Export Your Ideal Timetable</span>
-              </div>
-              <div class="guide-step-desc">
-                <ul>
-                  <li>Click the primary button <strong>"⚡ Find Best Schedules"</strong>.</li>
-                  <li>Browse clash-free options in the top carousel (e.g. <strong>Option #5: ⚡ 0 Gaps • 4 Days</strong>).</li>
-                  <li>Inspect your weekly calendar with doctor names, period times, and coffee-break gap indicators (<code>☕</code>).</li>
-                  <li>Export as <strong>PNG image</strong> for your phone, <strong>Google Calendar (.ics)</strong>, or <strong>Print</strong> for registration!</li>
+                  <li>Click <strong>Find Best Schedules</strong> and browse clash-free results using the carousel or Left/Right arrow keys.</li>
+                  <li>Filter by maximum campus days, gap periods, or daily class load, then export to PNG, TXT, Calendar (.ics), or Print.</li>
                 </ul>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <div class="modal-footer" style="justify-content: flex-end;">
-        <button class="btn btn-primary" onclick="if(window.App&&window.App.closeGuideModal){App.closeGuideModal();}var m=document.getElementById('guide-modal');if(m)m.style.setProperty('display','none','important');" data-i18n="guideGotItBtn">
-          Got it, Close 🚀
+      <div class="modal-footer modal-footer-end">
+        <button type="button" class="btn btn-primary" onclick="if(window.App&&window.App.closeGuideModal){App.closeGuideModal();}var m=document.getElementById('guide-modal');if(m)m.style.setProperty('display','none','important');" data-i18n="guideGotItBtn">
+          Got it, Close
         </button>
       </div>
     </div>
   </div>
 
   <!-- Image Calibration Modal -->
-  <div id="image-calibration-modal" class="modal-backdrop" style="display: none;">
+  <div id="image-calibration-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="image-cal-heading" style="display: none;">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3 style="font-size: 1.1rem; font-weight: 700;">Verify & Calibrate Photo Slots</h3>
-        <button class="btn btn-outline btn-sm" onclick="document.getElementById('image-calibration-modal').style.display='none';">✕</button>
+        <h3 id="image-cal-heading" class="modal-title">Verify &amp; Calibrate Photo Slots</h3>
+        <button type="button" class="btn btn-outline btn-icon btn-sm" aria-label="Close calibration dialog" onclick="document.getElementById('image-calibration-modal').style.display='none';">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
       </div>
-      <div class="modal-body" id="calibration-blocks-list">
-        <!-- Rendered by JavaScript -->
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" onclick="document.getElementById('image-calibration-modal').style.display='none';">Cancel</button>
-        <button class="btn btn-primary" onclick="App.saveImageDraftCourse()">Add Course to Optimizer</button>
+      <div class="modal-body" id="calibration-blocks-list"></div>
+      <div class="modal-footer modal-footer-end">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('image-calibration-modal').style.display='none';">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="App.saveImageDraftCourse()">Add Course to Optimizer</button>
       </div>
     </div>
   </div>
 
-  <!-- Analytics & Live Traffic Modal -->
-  <div id="analytics-modal" class="modal-backdrop" style="display: none !important;" onclick="if(event.target===this){SiteAnalytics.closeStatsModal();}">
+  <!-- Analytics Modal -->
+  <div id="analytics-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="analytics-modal-heading" style="display: none !important;">
     <div class="modal-dialog analytics-modal-dialog">
       <div class="modal-header">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 1.3rem;">📊</span>
-          <h3 class="modal-title" data-i18n="statsModalTitle" style="font-size: 1.15rem; font-weight: 800;">
-            Live Users & Traffic Overview
-          </h3>
-        </div>
-        <button class="btn btn-outline btn-sm" onclick="SiteAnalytics.closeStatsModal()">✕</button>
+        <h3 id="analytics-modal-heading" class="modal-title" data-i18n="statsModalTitle">Live Users &amp; Traffic Overview</h3>
+        <button type="button" class="btn btn-outline btn-icon btn-sm" aria-label="Close traffic dialog" onclick="SiteAnalytics.closeStatsModal()">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
       </div>
       <div class="modal-body" id="analytics-modal-body">
-        <!-- Real-time metrics grid -->
         <div class="analytics-metrics-grid">
           <div class="analytics-stat-card active-card">
             <div class="analytics-card-header">
-              <span class="live-dot-pulse"></span>
+              <span class="live-dot-pulse" aria-hidden="true"></span>
               <span data-i18n="activeUsersNow">Active Users Online</span>
             </div>
             <div class="analytics-card-val" id="modal-active-count">1</div>
-            <div class="analytics-card-desc" data-i18n="activeUsersDesc">Students currently browsing & optimizing schedules</div>
+            <div class="analytics-card-desc" data-i18n="activeUsersDesc">Students currently browsing &amp; optimizing schedules</div>
           </div>
 
           <div class="analytics-stat-card total-card">
             <div class="analytics-card-header">
-              <span>👥</span>
               <span data-i18n="totalVisitors">Total Unique Visits</span>
             </div>
             <div class="analytics-card-val" id="modal-total-count">--</div>
@@ -1000,185 +908,154 @@
           </div>
         </div>
 
-        <!-- Current User Session Status -->
         <div class="analytics-session-info">
           <div class="session-info-item">
             <span class="session-info-label" data-i18n="sessionDurationLabel">Your current session time:</span>
             <span class="session-info-val" id="modal-session-time">0m 0s</span>
           </div>
           <div class="session-info-item">
-            <span class="session-info-label" data-i18n="privacyLabel">Privacy & Safety:</span>
-            <span class="session-info-val privacy-badge" data-i18n="privacyDesc">🔒 100% Anonymous & Zero Cookies</span>
+            <span class="session-info-label" data-i18n="privacyLabel">Privacy &amp; Safety:</span>
+            <span class="session-info-val privacy-badge" data-i18n="privacyDesc">Anonymous &amp; Zero Cookies</span>
           </div>
         </div>
 
-        <!-- How it works info box -->
         <div class="analytics-info-box">
-          <div style="font-weight: 700; color: var(--text-primary); margin-bottom: 6px;" data-i18n="howItWorksTitle">
-            ⚡ How is this tracked?
-          </div>
-          <div style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.6;" data-i18n="howItWorksDesc">
+          <div class="analytics-info-title" data-i18n="howItWorksTitle">How is this tracked?</div>
+          <p class="analytics-info-desc" data-i18n="howItWorksDesc">
             This counter runs completely serverlessly on GitHub Pages using an atomic presence heartbeat. When anyone opens the website, their browser sends a privacy-safe presence ping every 45s. When they close the tab, the active count updates in real-time.
-          </div>
+          </p>
         </div>
       </div>
-      <div class="modal-footer" style="justify-content: flex-end;">
-        <button class="btn btn-primary" onclick="SiteAnalytics.closeStatsModal()" data-i18n="closeBtn">
-          Close
-        </button>
+      <div class="modal-footer modal-footer-end">
+        <button type="button" class="btn btn-primary" onclick="SiteAnalytics.closeStatsModal()" data-i18n="closeBtn">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- Optimizer Loading Modal (Progress Bar & Live Steps) -->
-  <div id="optimizer-loading-modal" class="modal-backdrop" style="display: none !important;">
+  <!-- Optimizer Loading Modal -->
+  <div id="optimizer-loading-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="loading-modal-heading" style="display: none !important;">
     <div class="modal-dialog optimizer-loading-dialog">
       <div class="optimizer-loading-content">
-        <div class="loading-animation-wrapper">
-          <div class="loading-pulse-ring"></div>
-          <div class="loading-center-icon">🗓️</div>
-        </div>
-        <h3 class="loading-title" data-i18n="loadingTitle">Generating Optimal Schedules...</h3>
+        <h3 id="loading-modal-heading" class="loading-title" data-i18n="loadingTitle">Generating Optimal Schedules...</h3>
         <p class="loading-step-text" id="optimizer-loading-step" data-i18n="loadingStep1">Analyzing course combinations and lecture groups...</p>
-        
         <div class="loading-progress-track">
           <div class="loading-progress-bar" id="optimizer-progress-bar" style="width: 15%;"></div>
         </div>
-
         <div class="loading-footer-tip" data-i18n="loadingFooterTip">
-          ⚡ Please wait a moment while the optimizer computes the best clash-free schedules for you!
+          Computing clash-free schedules ranked by your constraints.
         </div>
       </div>
     </div>
   </div>
 
-  <!-- PDF Course Selection Preview Modal -->
-  <div id="pdf-courses-modal" class="modal-backdrop" style="display: none;">
-    <div class="modal-dialog" style="max-width: 680px; width: 95%;">
+  <!-- PDF Course Selection Modal -->
+  <div id="pdf-courses-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-heading" style="display: none;">
+    <div class="modal-dialog modal-dialog-wide">
       <div class="modal-header">
         <div>
-          <h3 class="modal-title" style="display: flex; align-items: center; gap: 8px;">
-            <span>📄</span>
-            <span data-i18n="pdfModalTitle">Select Courses to Import</span>
-          </h3>
-          <p id="pdf-modal-subtitle" style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 4px;" data-i18n="pdfModalSubtitle">
+          <h3 id="pdf-modal-heading" class="modal-title" data-i18n="pdfModalTitle">Select Courses to Import</h3>
+          <p id="pdf-modal-subtitle" class="modal-subtitle" data-i18n="pdfModalSubtitle">
             Choose which courses from your timetable PDF you want to add to your schedule:
           </p>
         </div>
-        <button class="modal-close-btn" id="btn-close-pdf-modal">&times;</button>
+        <button type="button" class="btn btn-outline btn-icon btn-sm modal-close-btn" id="btn-close-pdf-modal" aria-label="Close PDF import dialog">
+          <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
       </div>
-      <div class="modal-body" style="max-height: 60vh; overflow-y: auto; padding: 16px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-          <div id="pdf-detected-groups-badge" style="font-size: 0.82rem; font-weight: 600; color: var(--accent-primary); background: rgba(59, 130, 246, 0.1); padding: 4px 10px; border-radius: 20px;">
-            Found 0 Groups
-          </div>
-          <div style="display: flex; gap: 8px;">
-            <button type="button" id="btn-pdf-select-all" class="btn btn-secondary btn-sm" style="font-size: 0.8rem;" data-i18n="selectAll">Select All</button>
-            <button type="button" id="btn-pdf-deselect-all" class="btn btn-outline btn-sm" style="font-size: 0.8rem;" data-i18n="deselectAll">Deselect All</button>
+      <div class="modal-body modal-body-scroll">
+        <div class="pdf-modal-toolbar">
+          <div id="pdf-detected-groups-badge" class="preview-badge">Found 0 Groups</div>
+          <div class="section-bar-actions">
+            <button type="button" id="btn-pdf-select-all" class="btn btn-secondary btn-sm" data-i18n="selectAll">Select All</button>
+            <button type="button" id="btn-pdf-deselect-all" class="btn btn-outline btn-sm" data-i18n="deselectAll">Deselect All</button>
           </div>
         </div>
-
-        <div id="pdf-courses-selection-list" style="display: flex; flex-direction: column; gap: 10px;">
-          <!-- Populated by JavaScript with course cards + checkboxes -->
-        </div>
+        <div id="pdf-courses-selection-list" class="pdf-courses-list"></div>
       </div>
-      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-        <span id="pdf-selected-count-label" style="font-size: 0.88rem; font-weight: 600; color: var(--text-secondary);">
-          Selected: 0 courses
-        </span>
-        <div style="display: flex; gap: 8px;">
+      <div class="modal-footer modal-footer-between">
+        <span id="pdf-selected-count-label" class="form-hint">Selected: 0 courses</span>
+        <div class="section-bar-actions">
           <button type="button" id="btn-cancel-pdf-import" class="btn btn-secondary" data-i18n="cancelBtn">Cancel</button>
           <button type="button" id="btn-confirm-pdf-import" class="btn btn-primary" data-i18n="importSelectedCourses">
-            <span>✅</span> <span>Import Selected Courses</span>
+            <span>Import Selected Courses</span>
           </button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Non-negotiable Filter Conflict Error Modal -->
-  <div id="modal-filter-conflict" class="modal-backdrop" style="display: none;">
-    <div class="modal-dialog" style="max-width: 520px;">
-      <div class="modal-content" style="border-top: 4px solid #EF4444; border-radius: var(--radius-lg); background: var(--bg-primary);">
-        <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding: 18px 20px; border-bottom: 1px solid var(--border-color);">
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 24px;">⚠️</span>
-            <h3 style="margin: 0; font-size: 1.15rem; color: #EF4444; font-weight: 700;" data-i18n="filterConflictModalTitle">No Schedules Match Your Filters!</h3>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.closeFilterConflictModal()">✕</button>
+  <!-- Filter Conflict Modal -->
+  <div id="modal-filter-conflict" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="filter-conflict-heading" style="display: none;">
+    <div class="modal-dialog modal-dialog-compact">
+      <div class="modal-content modal-conflict">
+        <div class="modal-header">
+          <h3 id="filter-conflict-heading" class="modal-title modal-title-danger" data-i18n="filterConflictModalTitle">No Schedules Match Your Filters</h3>
+          <button type="button" class="btn btn-outline btn-icon btn-sm" aria-label="Close filter conflict dialog" onclick="App.closeFilterConflictModal()">
+            <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
         </div>
-        <div class="modal-body" style="padding: 20px;">
-          <p style="color: var(--text-secondary); font-size: 0.92rem; line-height: 1.6; margin-bottom: 14px;" data-i18n="filterConflictModalDesc">
-            None of the generated schedules satisfy your strict non-negotiable filters. We have provided <strong>1 unfiltered schedule</strong> on the timetable so you can inspect where the restriction is exceeded.
+        <div class="modal-body">
+          <p class="modal-copy" data-i18n="filterConflictModalDesc">
+            None of the generated schedules satisfy your strict non-negotiable filters. One unfiltered schedule is shown on the timetable so you can inspect where the restriction is exceeded.
           </p>
-          <div id="modal-filter-conflict-details" style="background: var(--bg-secondary); border-radius: var(--radius-md); padding: 14px; border: 1px solid var(--border-color); font-size: 0.88rem; line-height: 1.5;">
-            <!-- Dynamic stats comparing user limit vs best schedule -->
-          </div>
+          <div id="modal-filter-conflict-details" class="conflict-details-box"></div>
         </div>
-        <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border-color); flex-wrap: wrap;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.resetTimetableFilters()" data-i18n="resetFiltersBtn">
-            🔄 Reset Filters
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="App.closeFilterConflictModal()" data-i18n="viewUnfilteredBtn">
-            👁️ View Schedule & Diagnostics
-          </button>
+        <div class="modal-footer modal-footer-end">
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.resetTimetableFilters()" data-i18n="resetFiltersBtn">Reset Filters</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="App.closeFilterConflictModal()" data-i18n="viewUnfilteredBtn">View Unfiltered Schedule</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Schedule Text Export & Copy -->
-  <div id="modal-schedule-txt" class="modal-backdrop" style="display: none;" onclick="if(event.target===this)App.closeScheduleTxtModal();">
-    <div class="modal-dialog" style="max-width: 520px; width: 95%;">
-      <div class="modal-content" style="border-radius: var(--radius-lg); background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);">
-        <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color);">
-          <h3 class="modal-title" style="display: flex; align-items: center; gap: 8px; font-size: 1.1rem; font-weight: 800;">
-            <span>📄</span> <span id="schedule-txt-modal-title" data-i18n="scheduleTxtModalTitle">Schedule Groups Text</span>
-          </h3>
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.closeScheduleTxtModal()">✕</button>
+  <!-- Schedule Text Export Modal -->
+  <div id="modal-schedule-txt" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="schedule-txt-modal-title" style="display: none;" onclick="if(event.target===this)App.closeScheduleTxtModal();">
+    <div class="modal-dialog modal-dialog-compact">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 class="modal-title" id="schedule-txt-modal-title" data-i18n="scheduleTxtModalTitle">Schedule Groups Text</h3>
+          <button type="button" class="btn btn-outline btn-icon btn-sm" aria-label="Close text export dialog" onclick="App.closeScheduleTxtModal()">
+            <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
         </div>
-        <div class="modal-body" style="padding: 18px 20px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-            <span style="font-size: 0.84rem; color: var(--text-secondary);" data-i18n="scheduleTxtHelp">Format: Course Code: Group Number/Letter</span>
-            <div class="subtabs-container" style="display: inline-flex; width: auto;" id="schedule-txt-scope-tabs">
+        <div class="modal-body">
+          <div class="txt-export-toolbar">
+            <label for="schedule-txt-content" class="form-hint" data-i18n="scheduleTxtHelp">Format: Course Code: Group Number/Letter</label>
+            <div class="subtabs-container subtabs-inline" id="schedule-txt-scope-tabs">
               <button type="button" class="subtab-btn active" id="btn-tab-txt-current" onclick="App.toggleScheduleTxtScope('current')" data-i18n="txtCurrentSchedule">This Schedule</button>
               <button type="button" class="subtab-btn" id="btn-tab-txt-all" onclick="App.toggleScheduleTxtScope('all')" data-i18n="txtAllSchedules">All Schedules</button>
             </div>
           </div>
-          <textarea id="schedule-txt-content" class="textarea-input" rows="8" readonly
-                    style="font-family: 'Consolas', 'Courier New', monospace; font-size: 0.95rem; line-height: 1.6; font-weight: 600; padding: 12px; background: var(--bg-primary); border: 1.5px solid var(--border-color); border-radius: var(--radius-md); width: 100%; resize: vertical;"></textarea>
+          <textarea id="schedule-txt-content" class="textarea-input textarea-mono" rows="8" readonly></textarea>
         </div>
-        <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border-color); flex-wrap: wrap;">
+        <div class="modal-footer modal-footer-between">
           <button type="button" class="btn btn-secondary btn-sm" onclick="App.copyScheduleTxtContent()">
-            <span>📋</span> <span data-i18n="copyTxtBtn">Copy to Clipboard</span>
+            <span data-i18n="copyTxtBtn">Copy to Clipboard</span>
           </button>
-          <div style="display: flex; gap: 8px;">
+          <div class="section-bar-actions">
             <button type="button" class="btn btn-primary btn-sm" onclick="App.downloadScheduleTxtFromModal()">
-              <span>💾</span> <span data-i18n="downloadTxtBtn">Download .txt File</span>
+              <span data-i18n="downloadTxtBtn">Download .txt File</span>
             </button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="App.closeScheduleTxtModal()" data-i18n="closeBtn">
-              Close
-            </button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.closeScheduleTxtModal()" data-i18n="closeBtn">Close</button>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Toast Notification Container -->
-  <div id="toast-container" class="toast-container"></div>
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <!-- Scripts with Cache Busting -->
-  <script src="js/pdf.min.js"></script>
-  <script src="js/pdfParser.js?v=6.0"></script>
-  <script src="js/parser.js?v=6.0"></script>
-  <script src="js/sampleData.js?v=6.0"></script>
-  <script src="js/optimizer.js?v=6.0"></script>
-  <script src="js/imageExtractor.js?v=6.0"></script>
-  <script src="js/renderer.js?v=6.1"></script>
-  <script src="js/exporter.js?v=6.1"></script>
-  <script src="js/analytics.js?v=6.0"></script>
-  <script src="js/telemetry.js?v=6.0"></script>
-  <script src="js/app.js?v=6.1"></script>
+  <!-- Application Scripts (Fixed Load Order; pdf.min.js lazy-loaded on demand) -->
+  <script src="js/pdfParser.js?v=8.0" defer></script>
+  <script src="js/parser.js?v=8.0" defer></script>
+  <script src="js/sampleData.js?v=8.0" defer></script>
+  <script src="js/optimizer.js?v=8.0" defer></script>
+  <script src="js/imageExtractor.js?v=8.0" defer></script>
+  <script src="js/renderer.js?v=8.0" defer></script>
+  <script src="js/exporter.js?v=8.0" defer></script>
+  <script src="js/analytics.js?v=8.0" defer></script>
+  <script src="js/telemetry.js?v=8.0" defer></script>
+  <script src="js/app.js?v=8.0" defer></script>
 </body>
 </html>

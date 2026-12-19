@@ -1,505 +1,24 @@
-/**
+/*
  * timetable.css
- * Styling for the 16-slot interactive timetable calendar, solution selector,
- * session cards, gap indicators, mobile daily agenda, and clean print styles.
+ * Google Calendar Material 3 Event-Grid Style:
+ * Rounded calendar canvas, circular period headers, solid rounded event chips
+ * with luminance-aware ink, Schedule/Agenda view, and high-contrast print layout.
  */
 
-/* Timetable View Switcher */
-.timetable-view-switcher {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-  background: var(--bg-secondary);
-  padding: 6px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-}
+/* ==========================================================================
+   Solution Summary Strip
+   ========================================================================== */
 
-.view-switch-btn {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 12px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-  touch-action: manipulation;
-}
-
-.view-switch-btn.active {
-  background: var(--accent-primary);
-  color: #FFFFFF;
-  box-shadow: 0 2px 8px var(--accent-glow);
-}
-
-/* Daily Agenda View (Mobile-Optimized) */
-.agenda-cards-container {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.agenda-day-card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-}
-
-.agenda-day-card.is-off-day {
-  opacity: 0.75;
-}
-
-.agenda-day-header {
-  padding: 10px 14px;
-  background: rgba(59, 130, 246, 0.08);
-  border-bottom: 1px solid var(--border-color);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.agenda-day-name {
-  font-size: 0.95rem;
-  font-weight: 800;
-  color: var(--text-primary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.agenda-day-meta {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.agenda-day-body {
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.agenda-session-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transition: transform 0.15s ease;
-}
-
-.agenda-session-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.agenda-session-code {
-  font-size: 0.92rem;
-  font-weight: 800;
-  color: var(--text-primary);
-  line-height: 1.3;
-}
-
-.agenda-session-info {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-}
-
-.agenda-info-pill {
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  padding: 2px 8px;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.agenda-gap-badge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px dashed rgba(245, 158, 11, 0.4);
-  border-radius: 6px;
-  font-size: 0.78rem;
-  color: #FBBF24;
-  font-weight: 600;
-}
-
-.agenda-blocked-badge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px dashed rgba(239, 68, 68, 0.5);
-  border-radius: 6px;
-  font-size: 0.8rem;
-  color: #F87171;
-  font-weight: 700;
-}
-
-.timetable-wrapper {
-  width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  position: relative;
-  overscroll-behavior-x: contain;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  background: var(--bg-secondary);
-  box-shadow: var(--shadow-md);
-}
-
-.timetable-grid {
-  display: grid;
-  min-width: 800px;
-  background-color: var(--border-color);
-  gap: 1px;
-}
-
-/* Grid Corners and Headers */
-.grid-header-corner {
-  background: var(--bg-secondary);
-  padding: 12px;
-  font-weight: 700;
-  font-size: 0.85rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-secondary);
-  border-bottom: 2px solid var(--border-color);
-  position: sticky;
-  left: 0;
-  z-index: 20;
-  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.2);
-}
-
-[dir="rtl"] .grid-header-corner {
-  left: auto;
-  right: 0;
-  box-shadow: -2px 0 6px rgba(0, 0, 0, 0.2);
-}
-
-.grid-slot-header {
-  background: var(--bg-secondary);
-  padding: 8px 4px;
-  text-align: center;
-  border-bottom: 2px solid var(--border-color);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-}
-
-.grid-slot-header.period-start {
-  border-left: 2px solid rgba(59, 130, 246, 0.4);
-}
-
-[dir="rtl"] .grid-slot-header.period-start {
-  border-left: none;
-  border-right: 2px solid rgba(59, 130, 246, 0.4);
-}
-
-.slot-num {
-  font-weight: 800;
-  font-size: 0.95rem;
-  color: var(--text-primary);
-}
-
-.period-badge {
-  font-size: 0.65rem;
-  font-weight: 700;
-  background: rgba(59, 130, 246, 0.2);
-  color: var(--accent-primary);
-  padding: 1px 5px;
-  border-radius: 4px;
-  margin: 2px 0;
-}
-
-.slot-time {
-  font-size: 0.65rem;
-  color: var(--text-muted);
-}
-
-/* Day Row Headers */
-.grid-day-header {
-  background: var(--bg-secondary);
-  padding: 14px 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  border-right: 2px solid var(--border-color);
-  position: sticky;
-  left: 0;
-  z-index: 10;
-  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.2);
-}
-
-[dir="rtl"] .grid-day-header {
-  border-right: none;
-  border-left: 2px solid var(--border-color);
-  left: auto;
-  right: 0;
-  box-shadow: -2px 0 6px rgba(0, 0, 0, 0.2);
-}
-
-.grid-day-header.active-day {
-  background: rgba(59, 130, 246, 0.05);
-}
-
-.grid-day-header.day-off {
-  background: rgba(100, 116, 139, 0.05);
-  opacity: 0.6;
-}
-
-.day-title {
-  font-weight: 700;
-  font-size: 0.95rem;
-}
-
-.day-status {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-/* Session Cards */
-.grid-session-card {
-  background: var(--bg-card);
-  padding: 8px 10px;
-  border-left: 4px solid var(--accent-primary);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 85px;
-  transition: filter 0.15s, transform 0.15s;
-  cursor: pointer;
-  position: relative;
-  overflow: hidden;
-}
-
-[dir="rtl"] .grid-session-card {
-  border-left: none;
-  border-right: 4px solid var(--accent-primary);
-}
-
-.grid-session-card:hover {
-  filter: brightness(1.15);
-  z-index: 5;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-}
-
-.grid-session-card.type-lect {
-  background: rgba(59, 130, 246, 0.15);
-}
-
-.grid-session-card.type-lab {
-  background: rgba(16, 185, 129, 0.15);
-}
-
-.grid-session-card.type-sec {
-  background: rgba(245, 158, 11, 0.15);
-}
-
-.session-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 4px;
-}
-
-.session-code {
-  font-weight: 800;
-  font-size: 0.85rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.session-badge {
-  font-size: 0.65rem;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
-  text-transform: uppercase;
-}
-
-.session-badge.type-lect {
-  background: rgba(59, 130, 246, 0.3);
-  color: #60A5FA;
-}
-
-.session-badge.type-lab {
-  background: rgba(16, 185, 129, 0.3);
-  color: #34D399;
-}
-
-.session-badge.type-sec {
-  background: rgba(245, 158, 11, 0.3);
-  color: #FBBF24;
-}
-
-/* Prohibited / Blocked Times (Training) Styling */
-.grid-blocked-cell {
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(239, 68, 68, 0.15),
-    rgba(239, 68, 68, 0.15) 10px,
-    rgba(239, 68, 68, 0.28) 10px,
-    rgba(239, 68, 68, 0.28) 20px
-  );
-  border: 1.5px dashed rgba(239, 68, 68, 0.7);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  text-align: center;
-  min-height: 90px;
-  user-select: none;
-}
-
-.blocked-badge {
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: #FFFFFF;
-  background: var(--danger);
-  padding: 3px 8px;
-  border-radius: 4px;
-  margin-bottom: 4px;
-  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.35);
-}
-
-.blocked-time {
-  font-size: 0.7rem;
-  color: var(--text-primary);
-  font-weight: 600;
-  background: rgba(0, 0, 0, 0.25);
-  padding: 1px 6px;
-  border-radius: 3px;
-}
-
-.session-name {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  line-height: 1.25;
-  margin-top: 3px;
-  margin-bottom: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  word-break: break-word;
-}
-
-[dir="rtl"] .session-name {
-  text-align: right;
-}
-
-.clash-mini-name {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.2;
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-[dir="rtl"] .clash-mini-name {
-  text-align: right;
-}
-
-.session-group {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-top: 2px;
-}
-
-.session-doc {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.7rem;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 2px;
-}
-
-.session-time {
-  font-size: 0.65rem;
-  color: var(--text-muted);
-  margin-top: 4px;
-}
-
-/* Empty Cell and Gaps */
-.grid-empty-cell {
-  background: var(--bg-secondary);
-  min-height: 85px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s;
-}
-
-.grid-empty-cell.gap-highlight {
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px dashed rgba(245, 158, 11, 0.4);
-}
-
-.gap-icon {
-  font-size: 14px;
-  opacity: 0.8;
-  animation: pulse 2s infinite ease-in-out;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-
-/* Solution Header Card */
 .solution-header-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  margin-bottom: 20px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(260px, 1.35fr);
+  gap: 20px;
+  align-items: start;
 }
 
 .header-left {
@@ -510,943 +29,845 @@
 
 .rank-title {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .rank-title h3 {
-  font-size: 1.3rem;
-  font-weight: 800;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .badges-row {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 6px;
 }
 
 .solution-badge {
-  font-size: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  font-size: 0.74rem;
   font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 20px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
 }
 
-.badge-best {
-  background: linear-gradient(135deg, #F59E0B, #D97706);
-  color: #FFFFFF;
-  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
+.solution-badge.badge-zero-gaps,
+.solution-badge.badge-best {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: var(--success-border);
 }
 
-.badge-zero-gap {
-  background: #10B981;
-  color: #FFFFFF;
+.solution-badge.badge-avoid-included,
+.solution-badge.badge-blocked-respect {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: var(--danger-border);
 }
 
-.badge-min-gap {
-  background: #06B6D4;
-  color: #FFFFFF;
-}
-
-.badge-min-days {
-  background: #8B5CF6;
-  color: #FFFFFF;
-}
-
-.badge-doctor {
-  background: #EC4899;
-  color: #FFFFFF;
-}
-
-.badge-uniform {
-  background: #3B82F6;
-  color: #FFFFFF;
-}
-
-.badge-avoid-included {
-  background: rgba(245, 158, 11, 0.18);
-  color: #D97706;
-  border: 1px solid #F59E0B;
-  font-weight: 700;
+.solution-badge.badge-preferred-doctor,
+.solution-badge.badge-mandated-doctor {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border-color: var(--warning-border);
 }
 
 .stats-grid {
-  display: flex;
-  gap: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--border-color);
+  gap: 1px;
 }
 
 .stat-box {
+  background: var(--bg-primary);
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .stat-val {
-  font-size: 1.4rem;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.25rem;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.1;
+  color: var(--text-primary);
 }
+
+.stat-val.text-success { color: var(--success); }
+.stat-val.text-warning { color: var(--warning); }
+.stat-val.text-primary { color: var(--accent-text); }
+.stat-val.text-info { color: var(--info); }
 
 .stat-lbl {
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-  margin-top: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
-.text-success { color: var(--success); }
-.text-warning { color: var(--warning); }
-.text-primary { color: var(--accent-primary); }
-.text-info { color: var(--info); }
-
 .header-groups {
-  background: var(--bg-secondary);
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .groups-title {
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-secondary);
-  margin-bottom: 8px;
 }
 
 .groups-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-xs);
   background: var(--bg-primary);
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 0.85rem;
-  display: flex;
-  gap: 6px;
+  border: 1px solid var(--border-color);
+  font-size: 0.8rem;
 }
 
-/* Solution Selector Carousel */
-.solutions-nav-container {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  margin-bottom: 16px;
-  gap: 10px;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-.solutions-nav-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  width: 100%;
-}
-
-.solutions-nav-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.solutions-nav-controls .btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-.schedule-counter-badge {
-  font-size: 0.82rem;
+.group-course {
+  font-family: var(--font-mono);
   font-weight: 700;
+  color: var(--text-primary);
+}
+
+.group-letter {
+  font-family: var(--font-mono);
   color: var(--text-secondary);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  padding: 3px 10px;
-  border-radius: var(--radius-sm);
-  min-width: 52px;
-  text-align: center;
-  user-select: none;
-}
-
-.schedule-jump-wrapper {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 2px 6px;
-  transition: all 0.2s ease;
-}
-
-.schedule-jump-wrapper:focus-within {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 2px var(--accent-glow);
-}
-
-.schedule-jump-wrapper .jump-icon {
-  font-size: 0.78rem;
-  opacity: 0.8;
-  user-select: none;
-}
-
-.schedule-jump-input {
-  width: 44px;
-  height: 22px;
-  background: transparent;
-  border: none;
-  outline: none;
-  font-family: inherit;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  text-align: center;
-  padding: 0;
-  -moz-appearance: textfield;
-}
-
-.schedule-jump-input::-webkit-outer-spin-button,
-.schedule-jump-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-.schedule-jump-input:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.keyboard-nav-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  font-weight: 500;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  user-select: none;
-}
-
-.keyboard-nav-hint kbd {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.15);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-family: inherit;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.solutions-chips-wrapper {
-  display: flex;
-  flex-wrap: wrap !important; /* Wraps options nicely onto multiple lines */
-  gap: 8px;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-.sol-chip {
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  font-weight: 600;
-  font-size: 0.85rem;
-  cursor: pointer;
-  white-space: normal !important;
-  transition: all 0.2s;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-align: center;
-  box-sizing: border-box;
-  flex: 0 1 auto;
-}
-
-.sol-chip:hover {
-  background: var(--bg-card-hover);
-  color: var(--text-primary);
-  border-color: rgba(148, 163, 184, 0.3);
-}
-
-.sol-chip.active {
-  background: var(--accent-primary);
-  color: #FFFFFF !important;
-  border-color: var(--accent-primary);
-  box-shadow: 0 2px 10px var(--accent-glow);
-}
-
-.sol-chip .sol-chip-title {
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.sol-chip .sol-chip-meta {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.sol-chip.active .sol-chip-title,
-.sol-chip.active .sol-chip-meta {
-  color: #FFFFFF !important;
-}
-
-.sol-chip-ellipsis {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 36px;
-  height: 40px;
-  padding: 0 10px;
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
-  border: 1px dashed var(--border-color);
-  color: var(--text-muted);
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: 2px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-  box-sizing: border-box;
-}
-
-.sol-chip-ellipsis:hover {
-  background: var(--bg-card-hover);
-  color: var(--accent-primary);
-  border-color: var(--accent-primary);
 }
 
 /* ==========================================================================
-   Timetable Design System Refinements (Placed before @media & @media print)
+   Timetable View Switcher (Daily Agenda vs Weekly Matrix)
    ========================================================================== */
-#timetable-card {
-  padding: var(--space-6);
-  border-radius: var(--radius-lg);
+
+.timetable-view-switcher {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+}
+
+.view-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 16px;
+  min-height: 36px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  transition: background-color var(--t-fast), color var(--t-fast), border-color var(--t-fast);
+}
+
+.view-switch-btn:hover {
+  color: var(--text-primary);
+}
+
+.view-switch-btn.active {
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Google Calendar Material 3 Weekly Timetable Stage
+   ========================================================================== */
+
+.timetable-wrapper .mobile-scroll-hint {
+  margin: 8px 12px 6px;
 }
 
 .timetable-wrapper {
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-sm);
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--bg-secondary);
 }
 
-.grid-empty-cell,
-.grid-session-card,
-.grid-gap-cell,
-.grid-blocked-cell {
+.timetable-grid {
+  display: grid;
+  min-width: 820px;
+  background-color: var(--border-subtle);
+  gap: 1px;
+}
+
+.grid-header-corner {
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  padding: 14px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 20;
+}
+
+.grid-slot-header {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  padding: 12px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.slot-num {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.period-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.slot-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Day Row Headers (Sticky Leading Column) */
+.grid-day-header {
+  background: var(--bg-secondary);
+  padding: 12px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 15;
+  border-inline-end: 1px solid var(--border-subtle);
+}
+
+.grid-day-header.day-off {
+  background: var(--bg-secondary);
+}
+
+.day-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.grid-day-header.day-off .day-title {
+  color: var(--text-muted);
+}
+
+.day-status {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.grid-day-header.day-off .day-status {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.day-blocked-note {
+  color: var(--danger);
+  font-size: 0.68rem;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+/* Empty & Gap Cells */
+.grid-empty-cell {
+  background: var(--bg-secondary);
   min-height: 98px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
+.grid-empty-cell.gap-highlight {
+  background: var(--bg-secondary);
+}
+
+.gap-icon {
+  font-family: var(--font-sans);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  color: var(--warning);
+  background: var(--warning-bg);
+  border: 1px dashed var(--warning-border);
+}
+
+/* Blocked Time Cells (Out-of-office style) */
+.grid-blocked-cell {
+  background: var(--danger-bg);
+  margin: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--danger-border);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+
+.blocked-badge {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.blocked-time {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+
+/* Solid Rounded Google Calendar Event Chips (Zero Top/Side Stripe Bars) */
 .grid-session-card {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  position: relative;
+  background: var(--session-accent, #54A7E2);
+  color: #0B141A;
+  padding: 8px 10px;
+  margin: 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  min-height: 90px;
+  border-radius: 8px;
+  box-shadow: none;
+  transition: filter var(--t-fast);
 }
 
 .grid-session-card:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
+  filter: brightness(0.95);
+}
+
+.grid-session-card.is-dark-chip {
+  color: #FFFFFF;
+}
+
+.grid-session-card.is-merged-lecture {
+  background: #FDD663;
+  color: #2B1F00;
+}
+
+.session-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.session-code-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 
 .session-code {
   font-family: var(--font-mono);
-  font-size: 0.9rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .session-name {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.3;
+  color: inherit;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-.session-time,
-.slot-time,
-.slot-num,
-.clash-cell-time,
-.clash-mini-time {
+.session-group {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.86;
+}
+
+.session-doc {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: inherit;
+  opacity: 0.9;
+}
+
+.session-doc span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-room {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: inherit;
+  opacity: 0.86;
+  line-height: 1.25;
+}
+
+.session-time {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: inherit;
+  opacity: 0.82;
+  margin-top: auto;
+  padding-top: 2px;
 }
 
-.sol-chip {
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  transition: all var(--transition-fast);
+.session-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  white-space: nowrap;
+  border: none;
 }
 
-.sol-chip.active {
-  border-color: var(--accent-primary);
-  box-shadow: 0 2px 8px var(--accent-glow);
+.grid-session-card .session-badge {
+  background: rgba(0, 0, 0, 0.12);
+  color: #0B141A;
 }
 
-.agenda-day-card {
-  border-radius: var(--radius-md);
-  padding: 0;
+.grid-session-card.is-dark-chip .session-badge {
+  background: rgba(255, 255, 255, 0.2);
+  color: #FFFFFF;
 }
 
-.agenda-session-card {
-  border-radius: var(--radius-sm);
+.agenda-session-card .session-badge.type-lect,
+.clash-mini-card .session-badge.type-lect {
+  background: var(--info-bg);
+  color: var(--info);
 }
 
-/* ==========================================================================
-   Mobile & Tablet Timetable Responsive Styles
-   ========================================================================== */
-@media (max-width: 768px) {
-  #timetable-card {
-    padding: 14px 12px;
-    border-radius: var(--radius-md);
-  }
-
-  /* Timetable View Switcher */
-  .timetable-view-switcher {
-    flex-direction: column !important;
-    gap: 6px !important;
-    width: 100% !important;
-    box-sizing: border-box !important;
-  }
-
-  /* Solutions Navigation Carousel */
-  .solutions-nav-container {
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 8px !important;
-    margin-bottom: 12px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    box-sizing: border-box !important;
-  }
-
-  .solutions-chips-wrapper {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important; /* Clean 2-column wrapped grid */
-    gap: 6px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    box-sizing: border-box !important;
-    padding: 0 !important;
-    overflow-x: hidden !important;
-  }
-
-  .sol-chip {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    padding: 8px 4px !important;
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 2px !important;
-    text-align: center !important;
-    white-space: normal !important;
-    word-break: break-word !important;
-    box-sizing: border-box !important;
-  }
-
-  .sol-chip .sol-chip-title {
-    font-size: 0.82rem !important;
-    line-height: 1.2 !important;
-  }
-
-  .sol-chip .sol-chip-meta {
-    font-size: 0.68rem !important;
-    line-height: 1.2 !important;
-    white-space: nowrap !important;
-  }
-
-  /* Strict width constraints on all Timetable tab elements to prevent page blowouts */
-  #tab-timetable,
-  #timetable-card,
-  #timetable-render-container,
-  .timetable-display-wrapper,
-  .timetable-view-panel {
-    max-width: 100% !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    box-sizing: border-box !important;
-  }
-
-  /* Solution Summary Card */
-  .solution-header-card {
-    padding: 12px;
-    gap: 12px;
-    flex-direction: column;
-    align-items: stretch;
-    margin-bottom: 14px;
-  }
-
-  .header-left {
-    gap: 8px;
-  }
-
-  .rank-title h3 {
-    font-size: 1.1rem;
-  }
-
-  .badges-row {
-    gap: 4px;
-  }
-
-  .solution-badge {
-    font-size: 0.7rem;
-    padding: 3px 8px;
-  }
-
-  .stats-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    width: 100%;
-  }
-
-  .stat-box {
-    background: var(--bg-primary);
-    padding: 6px 8px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-color);
-    text-align: center;
-  }
-
-  .stat-val {
-    font-size: 1.1rem;
-  }
-
-  .stat-lbl {
-    font-size: 0.65rem;
-  }
-
-  .header-groups {
-    padding: 10px;
-    width: 100%;
-  }
-
-  .group-pill {
-    font-size: 0.75rem;
-    padding: 3px 8px;
-  }
-
-  /* Timetable Header Action Buttons */
-  #timetable-card .card-header > div:last-child {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    gap: 6px;
-  }
-
-  #timetable-card .card-header > div:last-child .btn {
-    width: 100%;
-    justify-content: center;
-    padding: 10px;
-    font-size: 0.85rem;
-  }
-
-  /* Grid items must NOT have sticky pinning on mobile to avoid row detachment and overlap */
-  .grid-header-corner,
-  .grid-day-header {
-    position: static !important;
-    box-shadow: none !important;
-    left: auto !important;
-    right: auto !important;
-  }
-
-  /* Allow cells to respect column minmax width without breaking tracks */
-  .grid-session-card,
-  .grid-slot-header,
-  .grid-day-header,
-  .grid-empty-cell,
-  .grid-blocked-cell {
-    min-width: 0 !important;
-  }
-
-  /* Timetable Grid */
-  .timetable-grid {
-    min-width: 800px;
-  }
-
-  .grid-slot-header {
-    padding: 6px 2px;
-  }
-
-  .slot-num {
-    font-size: 0.82rem;
-  }
-
-  .period-badge {
-    font-size: 0.6rem;
-  }
-
-  .slot-time {
-    font-size: 0.58rem;
-  }
-
-  .grid-day-header {
-    padding: 8px 6px;
-  }
-
-  .day-title {
-    font-size: 0.82rem;
-  }
-
-  .day-status {
-    font-size: 0.65rem;
-  }
-
-  /* Session Cards */
-  .grid-session-card {
-    padding: 6px 6px;
-    min-height: 75px;
-  }
-
-  .session-code {
-    font-size: 0.78rem;
-  }
-
-  .session-badge {
-    font-size: 0.6rem;
-    padding: 1px 4px;
-  }
-
-  .session-name {
-    font-size: 0.72rem;
-    line-height: 1.2;
-  }
-
-  .session-group {
-    font-size: 0.68rem;
-  }
-
-  .session-doc {
-    font-size: 0.65rem;
-  }
-
-  .session-time {
-    font-size: 0.6rem;
-  }
-
-  .grid-blocked-cell {
-    padding: 6px 4px;
-    min-height: 75px;
-  }
-
-  .blocked-badge {
-    font-size: 0.68rem;
-    padding: 2px 5px;
-  }
-
-  .blocked-time {
-    font-size: 0.62rem;
-  }
+.agenda-session-card .session-badge.type-lab,
+.clash-mini-card .session-badge.type-lab {
+  background: var(--success-bg);
+  color: var(--success);
 }
 
-/* Extra small screens (e.g. 320px - 360px) */
-@media (max-width: 360px) {
-  .solutions-chips-wrapper {
-    grid-template-columns: 1fr !important;
-  }
+.agenda-session-card .session-badge.type-sec,
+.clash-mini-card .session-badge.type-sec {
+  background: var(--accent-subtle);
+  color: var(--accent-text);
 }
 
-/* ==========================================================================
-   Interactive Clashing Sessions & Timetable Deselection Controls
-   ========================================================================== */
+.session-pref-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
 
-/* Clashing Sessions Container in 16-Period Grid */
+.grid-session-card .session-pref-badge {
+  border-radius: var(--radius-full);
+  padding: 2px 7px;
+  background: rgba(0, 0, 0, 0.14);
+  color: #0B141A;
+}
+
+.grid-session-card.is-dark-chip .session-pref-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.session-pref-badge.badge-prefer {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.session-pref-badge.badge-mandate {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.session-pref-badge.badge-avoid {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* Manual Builder Deselect Buttons inside Grid */
+.timetable-deselect-btn,
+.clash-mini-deselect-btn,
+.agenda-deselect-btn {
+  border: 1px solid var(--danger-border);
+  background: var(--bg-secondary);
+  color: var(--danger);
+  border-radius: var(--radius-xs);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  line-height: 1.2;
+}
+
+.timetable-deselect-btn:hover,
+.clash-mini-deselect-btn:hover,
+.agenda-deselect-btn:hover {
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.timetable-deselect-group-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+/* Clash Container */
 .grid-clash-container {
-  background: rgba(239, 68, 68, 0.08);
-  border: 2px dashed rgba(239, 68, 68, 0.7);
-  border-radius: var(--radius-sm);
-  padding: 6px;
+  background: var(--danger-bg);
+  margin: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--danger-border);
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  min-height: 90px;
-  position: relative;
-  overflow: hidden;
-  box-shadow: inset 0 0 8px rgba(239, 68, 68, 0.12);
-  transition: all 0.2s ease;
-}
-
-.grid-clash-container:hover {
-  border-color: #EF4444;
-  background: rgba(239, 68, 68, 0.12);
-  z-index: 6;
-  box-shadow: 0 4px 14px rgba(239, 68, 68, 0.25);
+  gap: 6px;
 }
 
 .clash-cell-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding-bottom: 4px;
-  border-bottom: 1px dashed rgba(239, 68, 68, 0.4);
+  gap: 6px;
 }
 
 .clash-badge-pulse {
-  background: #EF4444;
-  color: #FFFFFF;
-  font-size: 0.68rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
   font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  letter-spacing: 0.3px;
-  animation: clash-pulse 1.8s infinite ease-in-out;
-}
-
-@keyframes clash-pulse {
-  0%, 100% { opacity: 0.92; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.04); }
+  color: var(--danger);
 }
 
 .clash-cell-time {
-  font-size: 0.62rem;
-  color: var(--text-muted);
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
 }
 
 .clash-sessions-stack {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  width: 100%;
+  gap: 6px;
 }
 
 .clash-mini-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  padding: 5px 7px;
-  position: relative;
-  transition: transform 0.15s, box-shadow 0.15s;
-}
-
-.clash-mini-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  background: var(--bg-secondary);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-xs);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .clash-mini-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
 }
 
 .clash-mini-code {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
   font-weight: 800;
-  font-size: 0.78rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--text-primary);
+}
+
+.clash-mini-name {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .clash-mini-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 0.65rem;
-  color: var(--text-secondary);
-  margin-top: 3px;
-  flex-wrap: wrap;
-}
-
-.clash-mini-doc {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 130px;
-}
-
-.clash-mini-time {
+  font-size: 0.72rem;
   color: var(--text-muted);
-  font-size: 0.62rem;
 }
 
 .mini-group-pill {
-  font-size: 0.65rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
   font-weight: 700;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
   padding: 1px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
+  border-radius: var(--radius-xs);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
 }
 
-/* Deselect 'X' button on Timetable Cards */
-.timetable-deselect-btn {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: rgba(239, 68, 68, 0.18);
-  color: #EF4444;
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  font-size: 10px;
-  font-weight: 900;
+/* ==========================================================================
+   Mobile-Optimized Daily Agenda View
+   ========================================================================== */
+
+.agenda-cards-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agenda-day-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.agenda-day-card.is-off-day {
+  background: var(--bg-primary);
+}
+
+.agenda-day-header {
+  padding: 10px 14px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  z-index: 12;
-  transition: all 0.15s ease;
-  line-height: 1;
-  padding: 0;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-[dir="rtl"] .timetable-deselect-btn {
-  right: auto;
-  left: 4px;
+.agenda-day-card.is-off-day .agenda-day-header {
+  border-bottom: none;
+  background: transparent;
 }
 
-.timetable-deselect-btn:hover {
-  background: #EF4444;
-  color: #FFFFFF;
-  transform: scale(1.18);
-  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.4);
+.agenda-day-name {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text-primary);
 }
 
-.clash-mini-deselect-btn {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: rgba(239, 68, 68, 0.15);
-  color: #EF4444;
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  font-size: 10px;
-  font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  line-height: 1;
-  padding: 0;
+.agenda-day-meta {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-muted);
 }
 
-.clash-mini-deselect-btn:hover {
-  background: #EF4444;
-  color: #FFFFFF;
-  transform: scale(1.15);
-}
-
-.agenda-deselect-btn {
-  font-size: 0.72rem;
+.agenda-day-badge {
+  padding: 2px 9px;
+  border-radius: var(--radius-xs);
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid var(--success-border);
+  font-size: 0.76rem;
   font-weight: 700;
-  color: #EF4444;
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  border-radius: 4px;
-  padding: 2px 8px;
-  cursor: pointer;
+}
+
+.agenda-day-body {
+  padding: 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.agenda-session-card {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  padding: 12px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agenda-session-card:last-child {
+  border-bottom: none;
+}
+
+.agenda-session-card.is-clashing-session {
+  padding: 10px 8px;
+  background: var(--danger-bg);
+}
+
+.agenda-session-card.is-merged-lecture {
+  padding: 10px 8px;
+  background: var(--warning-bg);
+}
+
+.agenda-session-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.agenda-session-code {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.agenda-session-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.agenda-info-pill {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  transition: all 0.15s ease;
-}
-
-.agenda-deselect-btn:hover {
-  background: #EF4444;
-  color: #FFFFFF;
-}
-
-/* Agenda Clashing Styles */
-.agenda-session-card.is-clashing-session {
-  border: 1.5px dashed #EF4444 !important;
-  background: rgba(239, 68, 68, 0.08) !important;
+  gap: 5px;
+  padding: 1px 0;
+  margin-inline-end: 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
 }
 
 .agenda-clash-tag {
-  background: #EF4444;
-  color: #FFFFFF;
-  font-size: 0.65rem;
-  font-weight: 800;
   padding: 1px 6px;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.red-error-triangle-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: middle;
-  cursor: help;
-}
-
-/* Merged Lecture styling in Timetable Grid */
-.grid-session-card.is-merged-lecture {
-  border-inline-start-color: #F59E0B !important;
-  box-shadow: 0 0 0 1.5px rgba(245, 158, 11, 0.4), 0 2px 8px rgba(245, 158, 11, 0.15);
-  background: linear-gradient(to bottom, rgba(245, 158, 11, 0.06), var(--bg-card));
-}
-
-.grid-session-card.is-merged-lecture .session-group {
-  color: #D97706;
-  font-weight: 800;
-}
-
-/* Agenda Merged Lecture styling */
-.agenda-session-card.is-merged-lecture {
-  border: 1.5px dashed #F59E0B !important;
-  background: rgba(245, 158, 11, 0.08) !important;
+  border-radius: var(--radius-xs);
+  background: var(--danger);
+  color: var(--on-danger);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 
 .agenda-clash-tag.is-warning {
-  background: #F59E0B !important;
-  color: #FFFFFF !important;
+  background: var(--warning);
+  color: var(--on-warning);
 }
 
-.timetable-deselect-group-btns {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  z-index: 12;
+.agenda-gap-badge {
+  padding: 7px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--warning-bg);
+  border: 1px dashed var(--warning-border);
+  color: var(--warning);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
-[dir="rtl"] .timetable-deselect-group-btns {
-  right: auto;
-  left: 4px;
+.agenda-blocked-badge {
+  padding: 7px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--danger-bg);
+  border: 1px dashed var(--danger-border);
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
-.timetable-deselect-btn.is-merged {
-  position: static;
-  width: auto;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 999px;
-  font-size: 10px;
-  display: inline-flex;
-  gap: 2px;
+/* ==========================================================================
+   Responsive Adjustments
+   ========================================================================== */
+
+@media (max-width: 900px) {
+  .solution-header-card {
+    grid-template-columns: 1fr;
+  }
 }
 
-/* Print Stylesheet */
+@media (max-width: 640px) {
+  .timetable-view-switcher {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  .view-switch-btn {
+    min-height: 44px;
+    font-size: 0.8rem;
+    padding: 8px 6px;
+  }
+}
+
+/* ==========================================================================
+   High-Contrast Print Layout
+   ========================================================================== */
+
 @media print {
   body {
     background: #FFFFFF !important;
@@ -1454,54 +875,39 @@
   }
 
   .app-header,
-  .tabs-nav,
-  .card:not(#timetable-card),
+  .app-footer,
+  .timetable-filters-card,
   .solutions-nav-container,
-  .btn,
-  .toast-container,
-  .mobile-scroll-hint {
+  .timetable-view-switcher,
+  .backup-actions-bar,
+  .mobile-scroll-hint,
+  .section-bar-actions,
+  .toast-container {
     display: none !important;
   }
 
-  .main-container {
-    max-width: 100% !important;
-    padding: 0 !important;
-    margin: 0 !important;
+  #timetable-view-agenda {
+    display: none !important;
   }
 
-  .card {
-    border: none !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-    background: transparent !important;
+  #timetable-view-grid {
+    display: block !important;
   }
 
+  .workspace-panel,
+  .solution-header-card,
   .timetable-wrapper {
-    overflow: visible !important;
-    border: 1px solid #000000 !important;
+    border-color: #222222 !important;
+    box-shadow: none !important;
+    padding: 8px !important;
+    margin: 0 0 10px 0 !important;
   }
 
-  .timetable-grid {
-    min-width: 100% !important;
-    background: #CCCCCC !important;
-  }
-
-  .grid-slot-header,
-  .grid-day-header,
   .grid-header-corner,
-  .grid-empty-cell {
-    background: #FFFFFF !important;
-    color: #000000 !important;
-  }
-
-  .grid-session-card {
-    border: 1px solid #000000 !important;
-    color: #000000 !important;
-    background: #EEEEEE !important;
-    page-break-inside: avoid;
-  }
-
-  .session-code, .session-name, .clash-mini-name, .session-group, .session-doc, .session-time {
-    color: #000000 !important;
+  .grid-slot-header {
+    background: #F0F4F9 !important;
+    color: #1F1F1F !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

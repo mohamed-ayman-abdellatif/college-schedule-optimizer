@@ -15,9 +15,19 @@ const SiteAnalytics = (() => {
     totalVisitors: null,
     sessionStart: Date.now(),
     heartbeatTimer: null,
+    sessionTimer: null,
+    listenersBound: false,
     isTabVisible: true,
     currentLang: 'en'
   };
+
+  function safeStorageGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function safeStorageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) {}
+  }
 
   /**
    * Helper to perform fetch with timeout to avoid hanging
@@ -50,7 +60,7 @@ const SiteAnalytics = (() => {
     if (num === null || num === undefined || isNaN(num)) return '--';
     const n = parseInt(num, 10);
     try {
-      return n.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US');
+      return n.toLocaleString('en-US');
     } catch (e) {
       return n.toString();
     }
@@ -63,26 +73,28 @@ const SiteAnalytics = (() => {
    */
   async function syncTotalVisitors() {
     // Check cached total first for immediate zero-lag display
-    const cached = localStorage.getItem('cso_cached_unique_total');
+    const cached = safeStorageGet('cso_cached_unique_total');
     if (cached) {
       state.totalVisitors = parseInt(cached, 10);
       updateUI();
     }
 
     // Check if this browser/device has already been counted
-    const visitorRegistered = localStorage.getItem('cso_unique_visitor_registered');
+    const visitorRegistered = safeStorageGet('cso_unique_visitor_registered');
     let endpoint = `https://abacus.jasoncameron.dev/get/${NAMESPACE}/${TOTAL_KEY}`;
 
     // Only increment total count ONCE per device/browser using localStorage
     if (!visitorRegistered) {
       endpoint = `https://abacus.jasoncameron.dev/hit/${NAMESPACE}/${TOTAL_KEY}`;
-      localStorage.setItem('cso_unique_visitor_registered', 'true');
     }
 
     const data = await fetchWithTimeout(endpoint);
     if (data && typeof data.value === 'number') {
+      if (!visitorRegistered) {
+        safeStorageSet('cso_unique_visitor_registered', 'true');
+      }
       state.totalVisitors = data.value;
-      localStorage.setItem('cso_cached_unique_total', data.value.toString());
+      safeStorageSet('cso_cached_unique_total', data.value.toString());
       updateUI();
     }
   }
@@ -99,7 +111,7 @@ const SiteAnalytics = (() => {
     const prevM = currentM - 1;
 
     // Check if this client already registered presence in this minute bucket
-    const lastPingMinute = localStorage.getItem('cso_last_active_minute');
+    const lastPingMinute = safeStorageGet('cso_last_active_minute');
     let hitData = null;
 
     if (lastPingMinute !== currentM.toString()) {
@@ -107,7 +119,7 @@ const SiteAnalytics = (() => {
       const hitUrl = `https://abacus.jasoncameron.dev/hit/${NAMESPACE}/active_m_${currentM}`;
       hitData = await fetchWithTimeout(hitUrl);
       if (hitData && typeof hitData.value === 'number') {
-        localStorage.setItem('cso_last_active_minute', currentM.toString());
+        safeStorageSet('cso_last_active_minute', currentM.toString());
       }
     } else {
       // Already registered in this minute bucket: read current total without incrementing
@@ -131,7 +143,7 @@ const SiteAnalytics = (() => {
    * Update all DOM elements showing stats
    */
   function updateUI() {
-    const lang = (window.App && window.App.state && window.App.state.currentLang) ||
+    const lang = (window.App && typeof window.App.getCurrentLanguage === 'function' && window.App.getCurrentLanguage()) ||
                  document.documentElement.getAttribute('lang') ||
                  state.currentLang ||
                  'en';
@@ -165,6 +177,13 @@ const SiteAnalytics = (() => {
     const modal = document.getElementById('analytics-modal');
     if (!modal) return;
     updateUI();
+    const el = document.getElementById('modal-session-time');
+    if (el) el.textContent = getSessionDurationText();
+    if (state.sessionTimer) clearInterval(state.sessionTimer);
+    state.sessionTimer = setInterval(() => {
+      const target = document.getElementById('modal-session-time');
+      if (target) target.textContent = getSessionDurationText();
+    }, 1000);
     modal.style.setProperty('display', 'flex', 'important');
   }
 
@@ -175,6 +194,10 @@ const SiteAnalytics = (() => {
     const modal = document.getElementById('analytics-modal');
     if (modal) {
       modal.style.setProperty('display', 'none', 'important');
+    }
+    if (state.sessionTimer) {
+      clearInterval(state.sessionTimer);
+      state.sessionTimer = null;
     }
   }
 
@@ -200,27 +223,24 @@ const SiteAnalytics = (() => {
     if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
     state.heartbeatTimer = setInterval(pingPresence, HEARTBEAT_INTERVAL_MS);
 
-    // Refresh active state when user switches back to this tab
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        pingPresence();
-        syncTotalVisitors();
-      }
-    });
+    if (!state.listenersBound) {
+      state.listenersBound = true;
+      // Refresh active state when user switches back to this tab
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          pingPresence();
+          syncTotalVisitors();
+        }
+      });
 
-    // Close analytics modal on backdrop click or Escape
-    document.getElementById('analytics-modal')?.addEventListener('click', e => {
-      if (e.target.id === 'analytics-modal') closeStatsModal();
-    });
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') closeStatsModal();
-    });
-
-    // Update session timer in modal if open
-    setInterval(() => {
-      const el = document.getElementById('modal-session-time');
-      if (el) el.textContent = getSessionDurationText();
-    }, 1000);
+      // Close analytics modal on backdrop click or Escape
+      document.getElementById('analytics-modal')?.addEventListener('click', e => {
+        if (e.target.id === 'analytics-modal') closeStatsModal();
+      });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeStatsModal();
+      });
+    }
   }
 
   window.SiteAnalytics = {

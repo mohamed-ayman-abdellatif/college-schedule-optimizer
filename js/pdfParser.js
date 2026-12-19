@@ -78,16 +78,35 @@ const PdfScheduleParser = (() => {
   }
 
   /**
-   * Normalize Arabic/English day names
+   * Normalize Arabic/English day names without substring false positives
+   * (e.g. "Mona" != Monday, "Satellite" != Saturday, "Friction" != Friday)
    */
   function normalizeDay(text) {
     if (!text) return null;
-    const clean = text.trim().toLowerCase().replace(/[^\u0600-\u06FFa-zA-Z]/g, '');
-    for (const [alias, std] of Object.entries(DAY_ALIASES)) {
-      if (clean === alias || clean.includes(alias)) {
-        return std;
+    const raw = String(text).trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    const tokens = lower.split(/[^a-z\u0600-\u06FF]+/).filter(Boolean);
+    if (tokens.length === 0) return null;
+
+    // 1. Exact full-line match (strips punctuation/spaces)
+    const compact = tokens.join('');
+    if (DAY_ALIASES[compact]) return DAY_ALIASES[compact];
+
+    // 2. Exact token match on short day-label lines (prevents matching "Mona" or "Satellite" inside sentences)
+    if (tokens.length <= 3) {
+      for (const tok of tokens) {
+        if (DAY_ALIASES[tok]) return DAY_ALIASES[tok];
       }
     }
+
+    // 3. Full weekday names (>= 6 chars) are safe to match via word boundary even in slightly longer headers
+    for (const [alias, std] of Object.entries(DAY_ALIASES)) {
+      if (alias.length >= 6 || /[\u0600-\u06FF]/.test(alias)) {
+        if (tokens.includes(alias)) return std;
+      }
+    }
+
     return null;
   }
 
@@ -272,15 +291,14 @@ const PdfScheduleParser = (() => {
 
     if (elements.length === 0) return null;
 
-    // 1. Group assignment: Page 1 -> Group 1, Page 2 -> Group 2, etc.
-    // As requested: every subject in the first page is Group 1, in the 2nd page is Group 2, etc.
-    const group = String(pageNum || 1);
+    // 1. Group assignment: prefer explicit group label from page header, fall back to page number
+    let group = String(pageNum || 1);
     let headerText = `Group ${group}`;
 
-    // Capture explicit header if present for info
     for (const el of elements) {
       const g = extractGroupFromHeader(el.str);
       if (g) {
+        group = String(g);
         headerText = el.str;
         break;
       }
@@ -455,31 +473,53 @@ const PdfScheduleParser = (() => {
       throw new Error('Invalid PDF file provided.');
     }
 
-    const loadingTask = pdfjsLib.getDocument({
-      data: arrayBuffer,
-      disableWorker: false
-    });
-
-    const pdfDoc = await loadingTask.promise;
-    const numPages = pdfDoc.numPages;
-
+    let pdfDoc = null;
     const allSessions = [];
     const detectedGroups = new Set();
 
-    for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-      if (progressCallback) {
-        progressCallback(pageNum, numPages);
+    try {
+      try {
+        const loadingTask = pdfjsLib.getDocument({
+          data: arrayBuffer,
+          disableWorker: false
+        });
+        pdfDoc = await loadingTask.promise;
+      } catch (workerErr) {
+        console.warn('PDF worker failed, retrying with disableWorker: true', workerErr);
+        const fallbackTask = pdfjsLib.getDocument({
+          data: arrayBuffer,
+          disableWorker: true
+        });
+        pdfDoc = await fallbackTask.promise;
       }
 
-      const page = await pdfDoc.getPage(pageNum);
-      // Critical: Scale 1.0 ensures viewport dimensions match text transform coordinates
-      const viewport = page.getViewport({ scale: 1.0 });
-      const textContent = await page.getTextContent();
+      const numPages = pdfDoc.numPages;
 
-      const pageResult = parsePageSpatialGrid(textContent.items, viewport, pageNum);
-      if (pageResult && pageResult.sessions.length > 0) {
-        detectedGroups.add(pageResult.group);
-        allSessions.push(...pageResult.sessions);
+      for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+        if (progressCallback) {
+          progressCallback(pageNum, numPages);
+        }
+
+        const page = await pdfDoc.getPage(pageNum);
+        try {
+          // Critical: Scale 1.0 ensures viewport dimensions match text transform coordinates
+          const viewport = page.getViewport({ scale: 1.0 });
+          const textContent = await page.getTextContent();
+
+          const pageResult = parsePageSpatialGrid(textContent.items, viewport, pageNum);
+          if (pageResult && pageResult.sessions.length > 0) {
+            detectedGroups.add(pageResult.group);
+            allSessions.push(...pageResult.sessions);
+          }
+        } finally {
+          if (typeof page.cleanup === 'function') {
+            try { page.cleanup(); } catch (e) {}
+          }
+        }
+      }
+    } finally {
+      if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+        try { await pdfDoc.destroy(); } catch (e) {}
       }
     }
 

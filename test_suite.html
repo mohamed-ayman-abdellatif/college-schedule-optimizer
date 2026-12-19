@@ -38,8 +38,11 @@
     <div id="active-courses-summary"></div>
     <div id="generator-actions-card"></div>
     <div id="doctor-prefs-container"></div>
+    <div id="doctor-preferences-container"></div>
     <div id="blocked-painter-grid"></div>
     <div id="blocked-list-container"></div>
+    <div id="blocked-chips-container"></div>
+    <div id="toast-container"></div>
     <div id="stat-courses-count"></div>
     <button id="btn-ramadan-time" class="btn-ramadan-toggle" aria-pressed="false"><span data-i18n="ramadanTimeBtn">Ramadan Time</span></button>
     <span id="timetable-matrix-title"></span>
@@ -9864,6 +9867,308 @@ ME D Abdelgawad Matar
       );
     } catch (err) {
       assert('Suite 52 executed without throwing error', false, err.stack || err.message);
+    }
+
+    // =========================================================================
+    // SUITE 53: Security (XSS/CSV), ICS RFC 5545, Retina/RTL PNG, Optimizer
+    //           Bitmask/Diversity/Gaps, Parser PM/Day Fixes, App Search/Share/Undo
+    // =========================================================================
+    try {
+      // 1. Renderer XSS escaping + delegated deselect attributes + dynamic Friday/P7-P8 + room display
+      const xssSol = {
+        id: 'sol_manual_custom',
+        isManual: true,
+        rank: 1,
+        totalGapSlots: 0,
+        activeDaysCount: 1,
+        selectedGroups: [{ courseId: "X'1", courseCode: 'XSS101', group: "A'<img src=x onerror=alert(1)>" }],
+        sessions: [{
+          courseId: "X'1",
+          courseCode: 'XSS101',
+          courseName: '<img src=x onerror=alert(1)> Security',
+          group: "A'<img src=x onerror=alert(1)>",
+          type: 'Lect.',
+          day: 'Friday',
+          startSlot: 13,
+          endSlot: 14,
+          instructor: '<b>Dr. Evil</b>',
+          room: 'B204',
+          color: 'red;background:url(evil)'
+        }]
+      };
+      const ttFix = document.getElementById('timetable-render-container');
+      ScheduleRenderer.renderTimetable(xssSol, ttFix, 'en', [], []);
+      const ttHtml = ttFix.innerHTML;
+      assert('Suite 53: Renderer escapes XSS payloads and omits inline deselect onclick',
+        !ttHtml.includes('<img src=x') &&
+        !ttHtml.includes('<b>Dr. Evil</b>') &&
+        !ttHtml.includes('onclick="App.deselectManualGroupFromTimetable') &&
+        ttHtml.includes('data-deselect-course=') &&
+        ttHtml.includes('data-deselect-group=') &&
+        ttHtml.includes('&lt;img src=x') &&
+        ttHtml.includes('B204') &&
+        ttHtml.includes('Friday') &&
+        ttHtml.includes('Period 7')
+      );
+
+      // 2. ICS RFC 5545 compliance: exact upcoming Monday DTSTART, VTIMEZONE, COUNT=15, LOCATION room, escaping
+      const icsSol = {
+        rank: 2,
+        sessions: [{
+          courseCode: 'CS101',
+          courseName: 'Intro, Systems; Lab',
+          type: 'Lect.',
+          group: 'A',
+          day: 'Monday',
+          startSlot: 1,
+          endSlot: 2,
+          instructor: 'Dr. Ali',
+          room: 'Hall 3'
+        }]
+      };
+      const icsOut = ScheduleExporter.generateIcs(icsSol);
+      const dtStartMatch = icsOut.match(/DTSTART;TZID=Africa\/Cairo:(\d{4})(\d{2})(\d{2})T083000/);
+      let startsOnMonday = false;
+      if (dtStartMatch) {
+        const dt = new Date(Number(dtStartMatch[1]), Number(dtStartMatch[2]) - 1, Number(dtStartMatch[3]));
+        startsOnMonday = (dt.getDay() === 1);
+      }
+      assert('Suite 53: ICS export uses upcoming Monday DTSTART, VTIMEZONE, COUNT=15, room LOCATION, and escaping',
+        Boolean(dtStartMatch) &&
+        startsOnMonday &&
+        icsOut.includes('BEGIN:VTIMEZONE') &&
+        icsOut.includes('TZID:Africa/Cairo') &&
+        icsOut.includes('RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=15') &&
+        icsOut.includes('LOCATION:Hall 3') &&
+        icsOut.includes('Intro\\, Systems\\; Lab')
+      );
+
+      // 3. CSV export: UTF-8 BOM, Arabic support, formula injection neutralization
+      const csvSol = {
+        rank: 1,
+        sessions: [{
+          courseCode: 'CS101',
+          courseName: '=SUM(A1:A2)',
+          type: 'Lect.',
+          group: 'A',
+          day: 'Saturday',
+          startSlot: 1,
+          endSlot: 2,
+          instructor: 'د. أحمد علي',
+          room: 'B101'
+        }]
+      };
+      const csvOut = ScheduleExporter.generateCsv(csvSol, [], 'ar');
+      assert('Suite 53: CSV export emits UTF-8 BOM, Arabic labels, and neutralizes formula injection',
+        csvOut.charCodeAt(0) === 0xFEFF &&
+        csvOut.includes('د. أحمد علي') &&
+        csvOut.includes('السبت') &&
+        csvOut.includes("\"'=SUM(A1:A2)\"")
+      );
+
+      // 4. PNG export in Dark theme + Arabic RTL + dynamic Friday/P7-P8 + metrics (no undefined)
+      const prevTheme = document.documentElement.getAttribute('data-theme');
+      const prevLang = document.documentElement.getAttribute('lang');
+      document.documentElement.setAttribute('data-theme', 'dark');
+      document.documentElement.setAttribute('lang', 'ar');
+      const pngTexts = [];
+      let pngW = 0, pngH = 0;
+      const origCreate = document.createElement.bind(document);
+      document.createElement = function(tag) {
+        if (String(tag).toLowerCase() === 'canvas') {
+          const fakeCanvas = {
+            width: 0,
+            height: 0,
+            getContext: () => ({
+              fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '', direction: 'ltr',
+              scale: () => {}, save: () => {}, restore: () => {}, rect: () => {}, clip: () => {},
+              fillRect: () => {}, strokeRect: () => {}, beginPath: () => {},
+              roundRect: () => {}, fill: () => {},
+              measureText: (t) => ({ width: String(t).length * 7 }),
+              fillText: (txt) => pngTexts.push(String(txt))
+            }),
+            toDataURL: () => { pngW = fakeCanvas.width; pngH = fakeCanvas.height; return 'data:image/png;base64,'; }
+          };
+          return fakeCanvas;
+        }
+        if (String(tag).toLowerCase() === 'a') {
+          return { download: '', href: '', click: () => {} };
+        }
+        return origCreate(tag);
+      };
+      try {
+        ScheduleExporter.exportToPng({
+          rank: 1,
+          metrics: { totalGaps: 2, campusDays: 3 },
+          sessions: [{
+            courseCode: 'CS(1)',
+            courseName: 'Algorithms',
+            type: 'Lect.',
+            group: 'A',
+            day: 'Friday',
+            startSlot: 13,
+            endSlot: 14,
+            instructor: 'د. سارة',
+            room: 'H1'
+          }]
+        }, 'rtl_dark.png');
+      } finally {
+        document.createElement = origCreate;
+        if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
+        if (prevLang) document.documentElement.setAttribute('lang', prevLang);
+      }
+      assert('Suite 53: PNG export supports 2x Retina DPI, Arabic RTL, dynamic Friday/P7, and metrics',
+        pngW === 3200 && pngH === 1840 &&
+        pngTexts.every(t => !t.includes('undefined')) &&
+        pngTexts.some(t => t.includes('الجمعة')) &&
+        pngTexts.some(t => t.includes('ف7')) &&
+        pngTexts.some(t => t.includes('الفراغات: 2')) &&
+        pngTexts.some(t => t.includes('H1'))
+      );
+
+      // 5. Optimizer: nested-session gaps = 0, relaxed fallback does NOT claim "100% Desired Doctors"
+      const nestedGaps = ScheduleOptimizer.calculateGaps([
+        { day: 'Saturday', startSlot: 1, endSlot: 6, courseName: 'Outer' },
+        { day: 'Saturday', startSlot: 2, endSlot: 3, courseName: 'Inner' },
+        { day: 'Saturday', startSlot: 7, endSlot: 8, courseName: 'Next' }
+      ]);
+      const optCourse = {
+        id: 'C1', code: 'C1', name: 'Course 1', color: '#1B5E8A',
+        groups: [
+          { group: 'G1', instructors: ['Dr. Bad'], sessions: [{ day: 'Saturday', startSlot: 1, endSlot: 2, type: 'Lect.', instructor: 'Dr. Bad' }] },
+          { group: 'G2', instructors: ['Dr. Good'], sessions: [{ day: 'Sunday', startSlot: 1, endSlot: 2, type: 'Lect.', instructor: 'Dr. Good' }] }
+        ]
+      };
+      const optRes = ScheduleOptimizer.findOptimalSchedules([optCourse], {
+        strictDoctorMode: true,
+        freeDays: ['Sunday'],
+        doctorPreferences: { C1: { 'Dr. Good': 'mandate', 'Dr. Bad': 'avoid' } }
+      });
+      const hasFalseStrictBadge = (optRes.solutions || []).some(s =>
+        (s.badges || []).some(b => b.text && b.text.includes('100% Desired Doctors'))
+      );
+      assert('Suite 53: Optimizer handles nested gaps, bitmask constraints, and omits false 100% badge after relaxation',
+        nestedGaps.totalGapSlots === 0 &&
+        optRes.success === true &&
+        optRes.fallbackMode === 'relaxed-free-days' &&
+        !hasFalseStrictBadge
+      );
+
+      // 6. Optimizer diversity across start groups
+      const makeDivCourse = (id, count, day) => ({
+        id, code: id, name: id, color: '#1B5E8A',
+        groups: Array.from({ length: count }, (_, i) => ({
+          group: `${id}_${i + 1}`,
+          instructors: [`Dr. ${id}_${i}`],
+          sessions: [{ day, startSlot: 1, endSlot: 2, type: 'Lect.', instructor: `Dr. ${id}_${i}` }]
+        }))
+      });
+      const divRes = ScheduleOptimizer.findOptimalSchedules([
+        makeDivCourse('D1', 4, 'Saturday'),
+        makeDivCourse('D2', 4, 'Sunday')
+      ], {});
+      const startGroupsSeen = new Set((divRes.solutions || []).map(s => (s.selectedGroups.find(g => g.courseId === 'D1') || {}).group));
+      assert('Suite 53: Optimizer produces diverse solutions across all starting groups',
+        divRes.solutions.length === 16 && startGroupsSeen.size === 4
+      );
+
+      // 7. Parser PM time & PdfParser day false-positive fixes
+      assert('Suite 53: PdfScheduleParser.normalizeDay rejects Mona/Satellite substrings',
+        PdfScheduleParser.normalizeDay('Dr. Mona Hassan') === null &&
+        PdfScheduleParser.normalizeDay('Satellite Communications') === null &&
+        PdfScheduleParser.normalizeDay('Monday') === 'Monday'
+      );
+
+      // 7b. Parser PM range check (08:30 pm - 10:30 pm -> slot 13) via extractCoursesFromMajor
+      const pmMajor = {
+        metadata: { exportTitle: 'PM Test', totalDepartments: 1, totalClassesFound: 1 },
+        departmentsTree: {
+          DeptPM: {
+            departmentName: 'DeptPM',
+            periods: {
+              '1': {
+                groups: {
+                  G1: {
+                    groupName: 'G1',
+                    schedule: [{
+                      day: 'Saturday',
+                      sessions: [{
+                        slotName: '08:30 pm - 10:30 pm',
+                        slotIndex: 7,
+                        courseCode: 'PM701',
+                        courseName: 'Evening Lab',
+                        group: 'G1',
+                        type: 'Lab.',
+                        instructor: 'Eng. Test',
+                        colspan: 1
+                      }]
+                    }]
+                  }
+                }
+              }
+            }
+          }
+        }
+      };
+      const pmEx = ScheduleParser.extractCoursesFromMajor(pmMajor, 'DeptPM', '1');
+      const pmSess = pmEx.courses && pmEx.courses[0] && pmEx.courses[0].groups[0].sessions[0];
+      assert('Suite 53: Parser maps 08:30 pm - 10:30 pm to slot 13 (not shadowed by 08:30 AM)',
+        Boolean(pmSess) && pmSess.startSlot === 13 && pmSess.endSlot === 14
+      );
+
+      // 8. App: loadMajorJsonData 3rd arg preserves catalog ID while 2-arg remains backward compatible
+      const testJson = {
+        metadata: { exportTitle: 'Test Fac', totalDepartments: 1, totalClassesFound: 1 },
+        departmentsTree: { DeptA: { departmentName: 'DeptA', periods: { '1': { courses: {} } } } }
+      };
+      App.loadMajorJsonData(testJson, 'Arabic Display Title', 'eng_catalog_id');
+      const idWith3Args = App.getSelectedMajorId();
+      App.loadMajorJsonData(testJson, 'Engineering');
+      const idWith2Args = App.getSelectedMajorId();
+      assert('Suite 53: loadMajorJsonData preserves explicit 3rd majorId arg and stays backward-compatible for 2-arg calls',
+        idWith3Args === 'eng_catalog_id' && idWith2Args === 'Engineering'
+      );
+
+      // 9. App: Arabic-normalized search matches أ/إ/آ vs ا
+      const prevIdx = App.getSubjectsIndex();
+      App.setSubjectsIndex([{
+        code: 'TST101', name: 'البرمجة التطبيقية', facultyId: 'fac1',
+        instructors: ['د. أحمد محمود'], departments: ['علوم الحاسب'], periods: ['1'], groupsCount: 2
+      }]);
+      const arSearchHits = App.searchMajorCourses('احمد');
+      App.setSubjectsIndex(prevIdx);
+      assert('Suite 53: searchMajorCourses normalizes Arabic Hamza/Teh Marbuta variants',
+        arSearchHits.some(h => h.courseCode === 'TST101')
+      );
+
+      // 10. App: Shareable URL hash payload round-trip
+      const encodedShare = App.encodeSharePayload({
+        selectedGroups: [{ courseCode: 'CS101', courseId: 'CS101', group: 'B' }]
+      }, { facultyId: 'eng_id', isRamadan: true, source: 'manual' });
+      const decodedShare = App.decodeSharePayload(encodedShare);
+      assert('Suite 53: Share link payload encodes and decodes cleanly',
+        Boolean(decodedShare) &&
+        decodedShare.r === true &&
+        decodedShare.f === 'eng_id' &&
+        decodedShare.m === true &&
+        decodedShare.g.CS101 === 'B'
+      );
+
+      // 11. App: Undo toast restores removed course
+      const courseBackup = App.getCourses().slice();
+      App.getCourses().push({ id: 'UNDO99', code: 'UNDO99', name: 'Undo Subject', color: '#1B5E8A', groups: [] });
+      const targetIdx = App.getCourses().length - 1;
+      App.removeCourse(targetIdx);
+      const removedGone = !App.getCourses().some(c => c.code === 'UNDO99');
+      const undoBtn = document.querySelector('#toast-container .toast-undo-btn');
+      if (undoBtn) undoBtn.click();
+      const restoredBack = App.getCourses().some(c => c.code === 'UNDO99');
+      while (App.getCourses().length > courseBackup.length) App.getCourses().pop();
+      assert('Suite 53: Removing a course offers Undo toast that restores the course',
+        removedGone && Boolean(undoBtn) && restoredBack
+      );
+    } catch (err) {
+      assert('Suite 53 executed without throwing error', false, err.stack || err.message);
     }
 
     // Summary

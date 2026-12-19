@@ -251,14 +251,71 @@ const ScheduleParser = (() => {
   }
 
   /**
+   * Decodes common HTML entities (&nbsp;, &amp;, &lt;, &gt;, &quot;, &#39;, numeric entities)
+   */
+  function decodeHtmlEntities(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#0*39;|&apos;/gi, "'")
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const cp = parseInt(hex, 16);
+        return isNaN(cp) ? _ : String.fromCodePoint(cp);
+      })
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const cp = parseInt(dec, 10);
+        return isNaN(cp) ? _ : String.fromCodePoint(cp);
+      });
+  }
+
+  /**
+   * Returns only direct rows belonging to tableEl (ignores nested sub-table rows).
+   */
+  function getDirectTableRows(tableEl) {
+    if (!tableEl) return [];
+    if (tableEl.rows && tableEl.rows.length > 0) {
+      return Array.from(tableEl.rows).filter(tr => {
+        if (typeof tr.closest === 'function') {
+          return tr.closest('table') === tableEl;
+        }
+        return true;
+      });
+    }
+    return Array.from(tableEl.querySelectorAll('tr')).filter(tr => {
+      if (typeof tr.closest === 'function') {
+        return tr.closest('table') === tableEl;
+      }
+      return true;
+    });
+  }
+
+  /**
+   * Adds Dr./د. title prefix for lectures without forcing Arabic prefix onto English names.
+   */
+  function formatLectureDoctorPrefix(instructor) {
+    if (!instructor || instructor === 'Not Specified') return instructor || 'Not Specified';
+    const trimmed = String(instructor).trim();
+    if (/^(د\.|د\/|د\s+|Dr\.|Dr\s+|Doctor\s+|Prof\.|أ\.م\.د\.?|أ\.د\.?|ا\.د\.?)/i.test(trimmed)) {
+      return trimmed;
+    }
+    const isArabic = /[\u0600-\u06FF]/.test(trimmed);
+    return (isArabic ? 'د. ' : 'Dr. ') + trimmed;
+  }
+
+  /**
    * Parses an individual cell inside a Group Schedule table.
    */
   function parseGroupCell(cell, currentDay, slotColOffset, cIdx, colspan, groupCode, colorMap = {}, courseNamesMap = {}) {
     if (!currentDay) return null;
+    if (cIdx < slotColOffset) return null;
 
     const htmlContent = cell.innerHTML || '';
     const textWithBreaks = htmlContent.replace(/<br\b[^>]*>/gi, '\n');
-    const cleanText = textWithBreaks.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ');
+    const cleanText = decodeHtmlEntities(textWithBreaks.replace(/<[^>]+>/g, ''));
     const lines = cleanText.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
 
     if (lines.length === 0) return null;
@@ -344,10 +401,7 @@ const ScheduleParser = (() => {
       : 'Not Specified';
 
     if (type === 'Lect.' && instructor && instructor !== 'Not Specified') {
-      if (!/^(د\.|د\/|د\s+|Dr\.|Dr\s+|Doctor\s+|Prof\.|أ\.د\.?)/i.test(instructor)) {
-        const isArabic = /[\u0600-\u06FF]/.test(instructor);
-        instructor = (isArabic ? 'د. ' : 'Dr. ') + instructor;
-      }
+      instructor = formatLectureDoctorPrefix(instructor);
     }
 
     const startSlot = Math.max(1, Math.min(16, 1 + (cIdx - slotColOffset)));
@@ -376,19 +430,24 @@ const ScheduleParser = (() => {
    * Parses a Group Schedule table and returns an array of Course objects with the given group code.
    */
   function parseGroupScheduleTable(tableEl, groupCode, colorMap = {}, courseNamesMap = {}) {
-    const rows = Array.from(tableEl.querySelectorAll('tr'));
+    const rows = getDirectTableRows(tableEl);
     if (rows.length < 2) return [];
 
     let slotColOffset = 2;
+    let foundSlotOffset = false;
 
-    for (let r = 0; r < Math.min(3, rows.length); r++) {
+    for (let r = 0; r < Math.min(3, rows.length) && !foundSlotOffset; r++) {
       const ths = Array.from(rows[r].children);
+      let colCursor = 0;
       for (let c = 0; c < ths.length; c++) {
         const text = ths[c].textContent.trim();
+        const cs = Math.max(1, parseInt(ths[c].getAttribute('colspan') || '1', 10) || 1);
         if (/^1$/i.test(text)) {
-          slotColOffset = c;
+          slotColOffset = colCursor;
+          foundSlotOffset = true;
           break;
         }
+        colCursor += cs;
       }
     }
 
@@ -406,8 +465,8 @@ const ScheduleParser = (() => {
           cIdx++;
         }
 
-        const colspan = parseInt(cell.getAttribute('colspan') || '1', 10);
-        const rowspan = parseInt(cell.getAttribute('rowspan') || '1', 10);
+        const colspan = Math.max(1, parseInt(cell.getAttribute('colspan') || '1', 10) || 1);
+        const rowspan = Math.max(1, parseInt(cell.getAttribute('rowspan') || '1', 10) || 1);
 
         for (let r = 0; r < rowspan; r++) {
           if (!grid[rIdx + r]) grid[rIdx + r] = [];
@@ -617,22 +676,26 @@ const ScheduleParser = (() => {
    * Parses a single table element using 2D grid matrix layout.
    */
   function parseSingleScheduleTable(tableEl, defaultCourseInfo) {
-    const rows = Array.from(tableEl.querySelectorAll('tr'));
+    const rows = getDirectTableRows(tableEl);
     if (rows.length < 2) return null;
 
     // Detect header row and map column index to slot number
     let slotColOffset = 2; // default: col 0 = Day, col 1 = spacer, col 2 = slot 1
-    let maxSlotNumber = 16;
+    let foundSlotOffset = false;
 
-    // Analyze first 1-2 rows to locate slot headers (1, 2, 3, ... 16)
-    for (let r = 0; r < Math.min(3, rows.length); r++) {
+    // Analyze first 1-3 rows to locate slot headers (1, 2, 3, ... 16)
+    for (let r = 0; r < Math.min(3, rows.length) && !foundSlotOffset; r++) {
       const ths = Array.from(rows[r].children);
+      let colCursor = 0;
       for (let c = 0; c < ths.length; c++) {
         const text = ths[c].textContent.trim();
+        const cs = Math.max(1, parseInt(ths[c].getAttribute('colspan') || '1', 10) || 1);
         if (/^1$/i.test(text)) {
-          slotColOffset = c; // Column index where Slot 1 starts
+          slotColOffset = colCursor; // Column index where Slot 1 starts
+          foundSlotOffset = true;
           break;
         }
+        colCursor += cs;
       }
     }
 
@@ -652,8 +715,8 @@ const ScheduleParser = (() => {
           cIdx++;
         }
 
-        const colspan = parseInt(cell.getAttribute('colspan') || '1', 10);
-        const rowspan = parseInt(cell.getAttribute('rowspan') || '1', 10);
+        const colspan = Math.max(1, parseInt(cell.getAttribute('colspan') || '1', 10) || 1);
+        const rowspan = Math.max(1, parseInt(cell.getAttribute('rowspan') || '1', 10) || 1);
 
         // Occupy cells in grid matrix
         for (let r = 0; r < rowspan; r++) {
@@ -684,7 +747,7 @@ const ScheduleParser = (() => {
         // Also check if text has "Lect" or "Lab" or "Sec" even if Group: is formatted slightly differently
         const hasSessionType = /(?:Lab|Lect|Sec|محاضرة|معمل|سكشن)\.?/i.test(cleanCellText);
 
-        if (groupLetter || hasSessionType) {
+        if ((groupLetter || hasSessionType) && cIdx >= slotColOffset) {
           // If group letter is still missing, attempt to extract any isolated letter
           if (!groupLetter) {
             const letterMatch = cleanCellText.match(/\b([A-Z])\b/);
@@ -712,7 +775,7 @@ const ScheduleParser = (() => {
           let instructor = '';
           const htmlContent = cell.innerHTML || '';
           const textWithBreaks = htmlContent.replace(/<br\b[^>]*>/gi, '\n');
-          const cleanText = textWithBreaks.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ');
+          const cleanText = decodeHtmlEntities(textWithBreaks.replace(/<[^>]+>/g, ''));
           const rawLines = cleanText.split('\n').map(l => l.trim()).filter(Boolean);
 
           const candidateLines = rawLines.filter(line => {
@@ -730,10 +793,7 @@ const ScheduleParser = (() => {
 
           // If session is a Lecture, ensure doctor title prefix is present
           if (type === 'Lect.' && instructor && instructor !== 'Not Specified') {
-            if (!/^(د\.|د\/|د\s+|Dr\.|Dr\s+|Doctor\s+|Prof\.|أ\.د\.?)/i.test(instructor)) {
-              const isArabic = /[\u0600-\u06FF]/.test(instructor);
-              instructor = (isArabic ? 'د. ' : 'Dr. ') + instructor;
-            }
+            instructor = formatLectureDoctorPrefix(instructor);
           }
 
           // Background color for visual styling
@@ -813,16 +873,16 @@ const ScheduleParser = (() => {
    * Deterministic distinct pastel color generation for courses.
    */
   const PALETTE = [
-    '#3B82F6', // Blue
-    '#10B981', // Emerald
-    '#8B5CF6', // Purple
-    '#F59E0B', // Amber
-    '#EC4899', // Pink
-    '#06B6D4', // Cyan
-    '#EF4444', // Red
-    '#14B8A6', // Teal
-    '#6366F1', // Indigo
-    '#84CC16'  // Lime
+    '#54A7E2', // Peacock Blue
+    '#57BB8A', // Sage Green
+    '#8E99F3', // Lavender
+    '#F28B82', // Flamingo
+    '#F6BF26', // Banana
+    '#F59E6C', // Tangerine
+    '#4DD0E1', // Cyan
+    '#7986CB', // Blueberry
+    '#81C995', // Basil
+    '#B39DDB'  // Grape
   ];
 
   function generateCourseColor(key) {
@@ -1029,7 +1089,7 @@ const ScheduleParser = (() => {
         const cName = cleanDeptName(rawDept);
         let existing = null;
         for (const val of map.values()) {
-          if (val.key === rawDept || isDepartmentMatch(val.key, val, rawDept)) {
+          if (val.key === rawDept || isDepartmentMatch(val.key, { departmentName: val.name, rawDepartmentLabel: val.rawLabel }, rawDept)) {
             existing = val;
             break;
           }
@@ -1053,14 +1113,15 @@ const ScheduleParser = (() => {
       });
     }
 
-    // 3. From allSchedules
+    // 3. From allSchedules (only increment counts for departments not already populated from departmentsTree)
+    const treeDeptKeys = new Set(Array.from(map.keys()));
     if (Array.isArray(jsonData.allSchedules)) {
       jsonData.allSchedules.forEach(item => {
         const rawName = item.department?.rawLabel || item.department?.name || '';
         const cName = cleanDeptName(rawName);
         let existing = null;
         for (const val of map.values()) {
-          if (val.key === rawName || isDepartmentMatch(val.key, val, rawName)) {
+          if (val.key === rawName || isDepartmentMatch(val.key, { departmentName: val.name, rawDepartmentLabel: val.rawLabel }, rawName)) {
             existing = val;
             break;
           }
@@ -1076,7 +1137,7 @@ const ScheduleParser = (() => {
             totalSchedules: 1,
             totalClasses: 0
           });
-        } else {
+        } else if (!treeDeptKeys.has(existing.key)) {
           existing.totalSchedules++;
         }
       });
@@ -1170,11 +1231,14 @@ const ScheduleParser = (() => {
       }
     }
 
-    // 2. Check allSchedules
+    // 2. Check allSchedules (avoid double-counting periods already populated from departmentsTree)
+    const treePeriodKeys = new Set(Array.from(periodMap.keys()));
     if (Array.isArray(jsonData.allSchedules)) {
       jsonData.allSchedules.forEach(item => {
         if (isDepartmentMatch(item.department?.name, item.department, deptName) && item.period) {
           const pLabel = item.period.label || item.period.value;
+          const pKeyStr = String(pLabel || '').trim();
+          if (treePeriodKeys.has(pKeyStr)) return;
           const isRealGroup = item.group?.label && !item.group.label.includes('--اختر');
           const isCourse = Boolean(item.course || item.courseCode || item.code);
           const hasSessions = (Array.isArray(item.schedule) && item.schedule.some(d => Array.isArray(d.sessions) && d.sessions.length > 0)) ||
@@ -1226,25 +1290,36 @@ const ScheduleParser = (() => {
    * Helper to map slot indices or names to the 16-slot grid matrix.
    */
   function mapSlotToGridMatrix(slotIndex, slotName, colspan = 1, totalPeriodsCount = 4) {
-    const sName = String(slotName || '').toLowerCase();
+    const rawName = String(slotName || '').toLowerCase();
+    // Split range strings like "الفترة 1 (08:30 - 10:30)" so we match the START time, not the end time
+    const startPart = rawName.split(/\s*(?:-|–|—|\bto\b|إلى)\s*/)[0] || rawName;
+    const sName = startPart;
 
-    // Check time strings
+    // Check PM/24h evening time strings BEFORE AM/bare time strings so "08:30 pm" is never shadowed by "08:30"
     let startSlot = 1;
-    if (sName.includes('08:30') || sName.includes('8:30')) startSlot = 1;
-    else if (sName.includes('09:30') || sName.includes('9:30')) startSlot = 2;
-    else if (sName.includes('10:30')) startSlot = 3;
-    else if (sName.includes('11:30')) startSlot = 4;
+    if (sName.includes('22:30') || /\b10:30\s*(?:pm|م)/.test(sName)) startSlot = 15;
+    else if (sName.includes('21:30') || /\b0?9:30\s*(?:pm|م)/.test(sName)) startSlot = 14;
+    else if (sName.includes('20:30') || /\b0?8:30\s*(?:pm|م)/.test(sName)) startSlot = 13;
+    else if (sName.includes('19:30') || /\b0?7:30\s*(?:pm|م)/.test(sName) || sName.includes('07:30') || sName.includes('7:30')) startSlot = 12;
+    else if (sName.includes('18:30') || /\b0?6:30\s*(?:pm|م)/.test(sName) || sName.includes('06:30') || sName.includes('6:30')) startSlot = 11;
+    else if (sName.includes('17:30') || /\b0?5:30\s*(?:pm|م)/.test(sName) || sName.includes('05:30') || sName.includes('5:30')) startSlot = 10;
+    else if (sName.includes('16:30') || /\b0?4:30\s*(?:pm|م)/.test(sName) || sName.includes('04:30') || sName.includes('4:30')) startSlot = 9;
+    else if (sName.includes('15:30') || /\b0?3:30\s*(?:pm|م)/.test(sName) || sName.includes('03:30') || sName.includes('3:30')) startSlot = 8;
+    else if (sName.includes('14:30') || /\b0?2:30\s*(?:pm|م)/.test(sName) || sName.includes('02:30') || sName.includes('2:30')) startSlot = 7;
+    else if (sName.includes('13:30') || /\b0?1:30\s*(?:pm|م)/.test(sName) || sName.includes('01:30') || sName.includes('1:30')) startSlot = 6;
     else if (sName.includes('12:30')) startSlot = 5;
-    else if (sName.includes('13:30') || sName.includes('01:30') || sName.includes('1:30')) startSlot = 6;
-    else if (sName.includes('14:30') || sName.includes('02:30') || sName.includes('2:30')) startSlot = 7;
-    else if (sName.includes('15:30') || sName.includes('03:30') || sName.includes('3:30')) startSlot = 8;
-    else if (sName.includes('16:30') || sName.includes('04:30') || sName.includes('4:30')) startSlot = 9;
-    else if (sName.includes('17:30') || sName.includes('05:30') || sName.includes('5:30')) startSlot = 10;
-    else if (sName.includes('18:30') || sName.includes('06:30') || sName.includes('6:30')) startSlot = 11;
-    else if (sName.includes('19:30') || sName.includes('07:30') || sName.includes('7:30')) startSlot = 12;
-    else if (sName.includes('20:30') || sName.includes('08:30 pm') || sName.includes('8:30 pm')) startSlot = 13;
-    else if (sName.includes('21:30') || sName.includes('09:30 pm') || sName.includes('9:30 pm')) startSlot = 14;
-    else if (sName.includes('22:30') || sName.includes('10:30 pm') || sName.includes('10:30 pm')) startSlot = 15;
+    else if (sName.includes('11:30')) startSlot = 4;
+    else if (sName.includes('10:30')) startSlot = 3;
+    else if (sName.includes('09:30') || sName.includes('9:30')) startSlot = 2;
+    else if (sName.includes('08:30') || sName.includes('8:30')) startSlot = 1;
+    // Ramadan time fallback (09:00 AM start, 1-hour blocks / 30-min slots)
+    else if (sName.includes('09:00') || sName.includes('9:00')) startSlot = 1;
+    else if (sName.includes('10:00')) startSlot = 3;
+    else if (sName.includes('11:00')) startSlot = 5;
+    else if (sName.includes('12:00')) startSlot = 7;
+    else if (sName.includes('13:00') || /\b0?1:00\s*(?:pm|م)/.test(sName)) startSlot = 9;
+    else if (sName.includes('14:00') || /\b0?2:00\s*(?:pm|م)/.test(sName)) startSlot = 11;
+    else if (sName.includes('15:00') || /\b0?3:00\s*(?:pm|م)/.test(sName)) startSlot = 13;
     else if (typeof slotIndex === 'number' && slotIndex > 0) {
       if (totalPeriodsCount <= 8 && slotIndex <= 8) {
         startSlot = (slotIndex - 1) * 2 + 1;
@@ -1802,8 +1877,8 @@ const ScheduleParser = (() => {
           else if (rawType.includes('lect') || rawType.includes('محاضرة')) t = 'Lect.';
 
           let inst = cls.name && cls.name !== 'Not Specified' ? cls.name.trim() : 'Not Specified';
-          if (t === 'Lect.' && inst !== 'Not Specified' && !inst.startsWith('د.') && !inst.startsWith('Dr.') && !inst.startsWith('Prof.')) {
-            inst = 'د. ' + inst;
+          if (t === 'Lect.' && inst !== 'Not Specified') {
+            inst = formatLectureDoctorPrefix(inst);
           }
 
           addSessionToCourse({

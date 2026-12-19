@@ -31,6 +31,7 @@ const ScheduleOptimizer = (() => {
   /**
    * Computes gaps on each day for a given list of sessions.
    * A gap is defined as empty slots between the end of one class and start of the next class.
+   * Tracks runningMaxEnd so overlapping/nested sessions never over-report gaps.
    */
   function calculateGaps(sessions) {
     const daySessions = {};
@@ -45,25 +46,32 @@ const ScheduleOptimizer = (() => {
     for (const [day, dayList] of Object.entries(daySessions)) {
       if (dayList.length <= 1) continue;
 
-      // Sort chronologically by start slot
-      dayList.sort((a, b) => a.startSlot - b.startSlot);
+      // Sort chronologically by start slot, then end slot
+      dayList.sort((a, b) => a.startSlot - b.startSlot || a.endSlot - b.endSlot);
 
-      for (let i = 0; i < dayList.length - 1; i++) {
-        const current = dayList[i];
-        const next = dayList[i + 1];
+      let runningMaxEnd = dayList[0].endSlot;
+      let lastCourseName = dayList[0].courseName;
 
-        // If next class starts after current ends + 1, there is a gap!
-        if (next.startSlot > current.endSlot + 1) {
-          const gapSize = next.startSlot - current.endSlot - 1;
+      for (let i = 1; i < dayList.length; i++) {
+        const next = dayList[i];
+
+        // If next class starts after the furthest ended class so far + 1, there is a gap
+        if (next.startSlot > runningMaxEnd + 1) {
+          const gapSize = next.startSlot - runningMaxEnd - 1;
           totalGapSlots += gapSize;
           gapDetails.push({
             day,
-            fromSlot: current.endSlot,
+            fromSlot: runningMaxEnd,
             toSlot: next.startSlot,
             slots: gapSize,
-            afterCourse: current.courseName,
+            afterCourse: lastCourseName,
             beforeCourse: next.courseName
           });
+        }
+
+        if (next.endSlot >= runningMaxEnd) {
+          runningMaxEnd = next.endSlot;
+          lastCourseName = next.courseName;
         }
       }
     }
@@ -81,7 +89,36 @@ const ScheduleOptimizer = (() => {
   }
 
   /**
-   * Normalizes doctor name for robust comparison
+   * Retrieves preferences for a course with fallback across keys (code, id, name, case-insensitive).
+   */
+  function getCoursePreferences(docPrefs, course) {
+    if (!docPrefs || !course) return {};
+    const candidates = [
+      course.code,
+      course.id,
+      course.name,
+      course.courseCode,
+      course.courseId,
+      course.courseName
+    ].filter(Boolean);
+
+    for (const key of candidates) {
+      if (docPrefs[key]) return docPrefs[key];
+    }
+    const lowerKeys = Object.keys(docPrefs);
+    for (const c of candidates) {
+      const cTrim = String(c).trim().toLowerCase();
+      for (const lk of lowerKeys) {
+        if (lk.trim().toLowerCase() === cTrim) {
+          return docPrefs[lk];
+        }
+      }
+    }
+    return {};
+  }
+
+  /**
+   * Normalizes doctor name for robust comparison (handles compound Arabic/English titles)
    */
   function cleanDoctorName(name) {
     if (!name || typeof name !== 'string') return '';
@@ -93,7 +130,8 @@ const ScheduleOptimizer = (() => {
       .toLowerCase()
       .replace(/[\u064B-\u065F\u0670]/g, '') // remove Arabic diacritics (tashkeel)
       .replace(/ـ/g, '') // remove tatweel
-      .replace(/^(د\.|د\/|د\s+|dr\.|dr\s+|doctor\s+|prof\.|أ\.د\.?|م\.|eng\.)\s*/i, '')
+      .replace(/^(?:(?:prof\.?|dr\.?|doctor|eng\.?|أ\.م\.د\.?|أ\.د\.?|ا\.د\.?|د\.|د\/|م\.|م\/)\s*)+/i, '')
+      .replace(/^(?:د|م)\s+/i, '')
       .replace(/[أإآ]/g, 'ا')
       .replace(/ة/g, 'ه')
       .replace(/ى/g, 'ي')
@@ -176,9 +214,7 @@ const ScheduleOptimizer = (() => {
     let totalDoctorChoices = 0;
 
     selectedGroups.forEach(item => {
-      const courseCode = item.courseCode || item.courseId || '';
-      const courseId = item.courseId || item.courseCode || '';
-      const coursePrefs = docPrefs[courseCode] || docPrefs[courseId] || {};
+      const coursePrefs = getCoursePreferences(docPrefs, item);
       const instructors = getGroupInstructors(item.groupData || item);
 
       instructors.forEach(doc => {
@@ -266,33 +302,6 @@ const ScheduleOptimizer = (() => {
       return { success: false, message: 'Selected courses have no group data.', solutions: [] };
     }
 
-    // Helper to retrieve preferences for a course with fallback across keys (code, id, name)
-    function getCoursePreferences(docPrefs, course) {
-      if (!docPrefs || !course) return {};
-      const candidates = [
-        course.code,
-        course.id,
-        course.name,
-        course.courseCode,
-        course.courseId,
-        course.courseName
-      ].filter(Boolean);
-
-      for (const key of candidates) {
-        if (docPrefs[key]) return docPrefs[key];
-      }
-      const lowerKeys = Object.keys(docPrefs);
-      for (const c of candidates) {
-        const cTrim = String(c).trim().toLowerCase();
-        for (const lk of lowerKeys) {
-          if (lk.trim().toLowerCase() === cTrim) {
-            return docPrefs[lk];
-          }
-        }
-      }
-      return {};
-    }
-
     const isStrictDoctorMode = Boolean(options.strictDoctorMode || options.strictDoctorCombinations);
 
     // Calculate total Cartesian product of all possible group combinations
@@ -346,12 +355,51 @@ const ScheduleOptimizer = (() => {
       }
     });
 
+    const DAY_INDEX = {
+      Saturday: 0,
+      Sunday: 1,
+      Monday: 2,
+      Tuesday: 3,
+      Wednesday: 4,
+      Thursday: 5,
+      Friday: 6
+    };
+
+    function buildGroupDayMasks(sessions) {
+      const masks = new Int32Array(7);
+      let hasInternalClash = false;
+      for (const s of (sessions || [])) {
+        const dIdx = DAY_INDEX[s.day];
+        if (dIdx === undefined) continue;
+        const start = Math.max(1, Math.min(16, Math.floor(s.startSlot || 1)));
+        const end = Math.max(start, Math.min(16, Math.floor(s.endSlot || start)));
+        let m = 0;
+        for (let sl = start; sl <= end; sl++) {
+          m |= (1 << (sl - 1));
+        }
+        if ((masks[dIdx] & m) !== 0) {
+          hasInternalClash = true;
+        }
+        masks[dIdx] |= m;
+      }
+      return { masks, hasInternalClash };
+    }
+
     const MAX_SOLUTIONS_POOL = 2500;
+    const MAX_NODES_PER_TIER = 150000;
+    const attemptedSearchSigs = new Set();
 
     function runSearch(isStrictMandate, isStrictAvoid, isStrictDesired = false, customFreeDays = requestedFreeDays, customBlockedSet = blockedSet) {
+      const sig = `${isStrictMandate ? 1 : 0}:${isStrictAvoid ? 1 : 0}:${isStrictDesired ? 1 : 0}:${customFreeDays.size === 0 ? 0 : 1}:${customBlockedSet.size === 0 ? 0 : 1}`;
+      if (attemptedSearchSigs.has(sig)) {
+        return { solutions: [], evaluated: 0, skipped: true };
+      }
+      attemptedSearchSigs.add(sig);
+
       const solutions = [];
       const seenCombinationKeys = new Set();
       let evaluated = 0;
+      let nodeVisits = 0;
 
       // Helper to generate a unique key for a candidate schedule
       function getScheduleKey(schedule) {
@@ -419,14 +467,104 @@ const ScheduleOptimizer = (() => {
         return true;
       }
 
+      // Pre-filter each course's valid groups ONCE per search tier and precompute bitmasks
+      const blockedMasks = new Int32Array(7);
+      if (customBlockedSet.size > 0) {
+        customBlockedSet.forEach(key => {
+          const parts = String(key).split(':');
+          const dIdx = DAY_INDEX[parts[0]];
+          const sl = parseInt(parts[1], 10);
+          if (dIdx !== undefined && sl >= 1 && sl <= 16) {
+            blockedMasks[dIdx] |= (1 << (sl - 1));
+          }
+        });
+      }
+
+      const courseDomains = activeCourses.map(course => {
+        const coursePrefs = getCoursePreferences(options.doctorPreferences, course);
+        const avoidedDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'avoid');
+        const mandatedDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'mandate' || coursePrefs[k] === 'mandated');
+        const desiredDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'mandate' || coursePrefs[k] === 'mandated' || coursePrefs[k] === 'love');
+        const courseReqDoc = requiredDoctors[course.code] || requiredDoctors[course.id];
+        if (courseReqDoc && !mandatedDocs.includes(courseReqDoc)) mandatedDocs.push(courseReqDoc);
+        if (courseReqDoc && !desiredDocs.includes(courseReqDoc)) desiredDocs.push(courseReqDoc);
+
+        const validGroups = [];
+        for (let gIdx = 0; gIdx < course.groups.length; gIdx++) {
+          const grp = course.groups[gIdx];
+          const grpInstructors = getGroupInstructors(grp);
+
+          if (isStrictAvoid && avoidedDocs.length > 0) {
+            if (grpInstructors.some(inst => avoidedDocs.some(av => matchesDoctor(inst, av)))) {
+              continue;
+            }
+          }
+          if (isStrictDesired && desiredDocs.length > 0) {
+            if (!grpInstructors.some(inst => desiredDocs.some(des => matchesDoctor(inst, des)))) {
+              continue;
+            }
+          }
+          if (isStrictMandate && !isStrictDesired && mandatedDocs.length > 0) {
+            if (!grpInstructors.some(inst => mandatedDocs.some(req => matchesDoctor(inst, req)))) {
+              continue;
+            }
+          }
+
+          let rejected = false;
+          const grpSessions = grp.sessions || [];
+          for (const s of grpSessions) {
+            if (customFreeDays.has(s.day)) { rejected = true; break; }
+            if (customBlockedSet.size > 0) {
+              const dIdx = DAY_INDEX[s.day];
+              if (dIdx !== undefined) {
+                const start = Math.max(1, Math.min(16, Math.floor(s.startSlot || 1)));
+                const end = Math.max(start, Math.min(16, Math.floor(s.endSlot || start)));
+                let sm = 0;
+                for (let sl = start; sl <= end; sl++) sm |= (1 << (sl - 1));
+                if ((blockedMasks[dIdx] & sm) !== 0) { rejected = true; break; }
+              } else {
+                for (let sl = s.startSlot; sl <= s.endSlot; sl++) {
+                  if (customBlockedSet.has(`${s.day}:${sl}`)) { rejected = true; break; }
+                }
+                if (rejected) break;
+              }
+            }
+          }
+          if (rejected) continue;
+
+          const { masks } = buildGroupDayMasks(grpSessions);
+          const enrichedSessions = grpSessions.map(s => ({
+            ...s,
+            courseId: course.id,
+            courseName: course.name,
+            courseCode: course.code,
+            group: grp.group,
+            color: course.color
+          }));
+
+          validGroups.push({
+            grp,
+            groupName: grp.group,
+            instructors: grpInstructors,
+            masks,
+            enrichedSessions
+          });
+        }
+
+        return { course, validGroups };
+      });
+
+      // Early exit if any course has zero valid groups under this tier's constraints
+      if (courseDomains.some(cd => cd.validGroups.length === 0)) {
+        return { solutions, evaluated };
+      }
+
       // Step 1: Pre-evaluate and seed pure-group cohort schedules
-      // When timetables are imported, each page/group represents a full cohort schedule (e.g. Group 1..8).
-      // We explicitly test each uniform group across all active courses so they are GUARANTEED to be found.
       const candidateCohortGroups = [];
       if (activeCourses.length > 0 && activeCourses[0].groups) {
         activeCourses[0].groups.forEach(g => {
           const gName = g.group;
-          if (activeCourses.every(c => c.groups.some(cg => cg.group === gName))) {
+          if (courseDomains.every(cd => cd.validGroups.some(vg => vg.groupName === gName))) {
             candidateCohortGroups.push(gName);
           }
         });
@@ -435,72 +573,32 @@ const ScheduleOptimizer = (() => {
       candidateCohortGroups.forEach(gName => {
         const schedule = [];
         const sessions = [];
+        const occupied = new Int32Array(7);
         let clash = false;
 
-        for (const course of activeCourses) {
-          const grp = course.groups.find(g => g.group === gName);
-          if (!grp) { clash = true; break; }
+        for (const cd of courseDomains) {
+          const vg = cd.validGroups.find(v => v.groupName === gName);
+          if (!vg) { clash = true; break; }
 
-          const grpInstructors = getGroupInstructors(grp);
-
-          const coursePrefs = getCoursePreferences(options.doctorPreferences, course);
-          const avoidedDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'avoid');
-          const mandatedDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'mandate' || coursePrefs[k] === 'mandated');
-          const desiredDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'mandate' || coursePrefs[k] === 'mandated' || coursePrefs[k] === 'love');
-          const courseReqDoc = requiredDoctors[course.code] || requiredDoctors[course.id];
-          if (courseReqDoc && !mandatedDocs.includes(courseReqDoc)) mandatedDocs.push(courseReqDoc);
-          if (courseReqDoc && !desiredDocs.includes(courseReqDoc)) desiredDocs.push(courseReqDoc);
-
-          if (isStrictAvoid && avoidedDocs.length > 0) {
-            if (grpInstructors.some(inst => avoidedDocs.some(av => matchesDoctor(inst, av)))) {
-              clash = true; break;
-            }
-          }
-          if (isStrictDesired && desiredDocs.length > 0) {
-            if (!grpInstructors.some(inst => desiredDocs.some(des => matchesDoctor(inst, des)))) {
-              clash = true; break;
-            }
-          }
-          if (isStrictMandate && !isStrictDesired && mandatedDocs.length > 0) {
-            if (!grpInstructors.some(inst => mandatedDocs.some(req => matchesDoctor(inst, req)))) {
-              clash = true; break;
-            }
-          }
-
-          const groupSessions = (grp.sessions || []).map(s => ({
-            ...s,
-            courseId: course.id,
-            courseName: course.name,
-            courseCode: course.code,
-            group: gName,
-            color: course.color
-          }));
-
-          for (const s of groupSessions) {
-            if (customFreeDays.has(s.day)) { clash = true; break; }
-            if (customBlockedSet.has(`${s.day}:${s.startSlot}`) || customBlockedSet.has(`${s.day}:${s.endSlot}`)) {
-              clash = true; break;
-            }
-            for (let sl = s.startSlot; sl <= s.endSlot; sl++) {
-              if (customBlockedSet.has(`${s.day}:${sl}`)) { clash = true; break; }
-            }
-            if (clash) break;
-            for (const existing of sessions) {
-              if (hasTimeOverlap(s, existing)) { clash = true; break; }
-            }
-            if (clash) break;
+          for (let d = 0; d < 7; d++) {
+            if ((occupied[d] & vg.masks[d]) !== 0) { clash = true; break; }
           }
           if (clash) break;
 
+          for (let d = 0; d < 7; d++) occupied[d] |= vg.masks[d];
+
           schedule.push({
-            courseId: course.id,
-            courseName: course.name,
-            courseCode: course.code,
+            courseId: cd.course.id,
+            courseName: cd.course.name,
+            courseCode: cd.course.code,
             group: gName,
-            color: course.color,
-            instructors: grpInstructors
+            color: cd.course.color,
+            instructors: vg.instructors,
+            groupData: vg.grp
           });
-          sessions.push(...groupSessions);
+          for (let i = 0; i < vg.enrichedSessions.length; i++) {
+            sessions.push(vg.enrichedSessions[i]);
+          }
         }
 
         if (!clash) {
@@ -508,152 +606,96 @@ const ScheduleOptimizer = (() => {
         }
       });
 
-      // Allocate quota per primary group to ensure diversity across all groups (e.g. Groups 1 through 8)
-      const numStartGroups = activeCourses[0] && activeCourses[0].groups ? activeCourses[0].groups.length : 1;
-      const quotaPerStartGroup = Math.max(300, Math.floor(MAX_SOLUTIONS_POOL / numStartGroups));
+      // Order courses by MRV (Minimum Remaining Values - fewest valid groups first)
+      const orderedDomains = courseDomains.slice().sort((a, b) => a.validGroups.length - b.validGroups.length);
+
+      // Allocate fair quota per starting group so group 0 never crowds out groups 1..N
+      const numStartGroups = orderedDomains[0] ? orderedDomains[0].validGroups.length : 1;
+      const quotaPerStartGroup = Math.max(25, Math.floor(MAX_SOLUTIONS_POOL / numStartGroups));
       const solutionsCountByStartGroup = new Map();
+      const occupiedMasks = new Int32Array(7);
+      const chosenEntries = new Array(orderedDomains.length);
 
-      function backtrack(courseIndex, currentSchedule, currentSessions, startGroupIdx) {
-        if (solutions.length >= MAX_SOLUTIONS_POOL) return;
-
-        if (courseIndex === activeCourses.length) {
-          evaluated++;
-          if (addCandidateSolution(currentSchedule, currentSessions)) {
-            if (startGroupIdx !== undefined) {
-              const cur = solutionsCountByStartGroup.get(startGroupIdx) || 0;
-              solutionsCountByStartGroup.set(startGroupIdx, cur + 1);
-            }
-          }
-          return;
-        }
-
-        const course = activeCourses[courseIndex];
-        const groups = course.groups;
-
-        // Extract course doctor preferences (Avoid, Mandate, Desired)
-        const coursePrefs = getCoursePreferences(options.doctorPreferences, course);
-        const avoidedDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'avoid');
-        const mandatedDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'mandate' || coursePrefs[k] === 'mandated');
-        const desiredDocs = Object.keys(coursePrefs).filter(k => coursePrefs[k] === 'mandate' || coursePrefs[k] === 'mandated' || coursePrefs[k] === 'love');
-        const courseReqDoc = requiredDoctors[course.code] || requiredDoctors[course.id];
-        if (courseReqDoc && !mandatedDocs.includes(courseReqDoc)) {
-          mandatedDocs.push(courseReqDoc);
-        }
-        if (courseReqDoc && !desiredDocs.includes(courseReqDoc)) {
-          desiredDocs.push(courseReqDoc);
-        }
-
-        for (let gIdx = 0; gIdx < groups.length; gIdx++) {
-          if (solutions.length >= MAX_SOLUTIONS_POOL) break;
-
-          const effectiveStartIdx = (courseIndex === 0) ? gIdx : startGroupIdx;
-          if (courseIndex === 0 && numStartGroups > 1) {
-            const countForThisStart = solutionsCountByStartGroup.get(gIdx) || 0;
-            if (countForThisStart >= quotaPerStartGroup) continue;
-          }
-
-          const grp = groups[gIdx];
-
-          // Collect all instructors associated with this group
-          const grpInstructors = getGroupInstructors(grp);
-
-          // Constraint 1: Avoided Doctor (Strict Pruning ONLY when isStrictAvoid is true)
-          if (isStrictAvoid && avoidedDocs.length > 0) {
-            let hasAvoided = false;
-            for (const av of avoidedDocs) {
-              if (grpInstructors.some(inst => matchesDoctor(inst, av))) {
-                hasAvoided = true;
-                break;
-              }
-            }
-            if (hasAvoided) continue;
-          }
-
-          // Constraint 2A: Desired Doctor (Strict Pruning when isStrictDesired is true)
-          if (isStrictDesired && desiredDocs.length > 0) {
-            let hasDesired = false;
-            for (const des of desiredDocs) {
-              if (grpInstructors.some(inst => matchesDoctor(inst, des))) {
-                hasDesired = true;
-                break;
-              }
-            }
-            if (!hasDesired) continue;
-          }
-
-          // Constraint 2B: Mandated Doctor (Strict Pruning when isStrictMandate is true)
-          if (isStrictMandate && !isStrictDesired && mandatedDocs.length > 0) {
-            let hasMandated = false;
-            for (const req of mandatedDocs) {
-              if (grpInstructors.some(inst => matchesDoctor(inst, req))) {
-                hasMandated = true;
-                break;
-              }
-            }
-            if (!hasMandated) continue;
-          }
-
-          // Constraint: Free Days
-          let landsOnFreeDay = false;
-          for (const s of grp.sessions) {
-            if (customFreeDays.has(s.day)) {
-              landsOnFreeDay = true;
-              break;
-            }
-          }
-          if (landsOnFreeDay) continue;
-
-          // Constraint: Blocked Times (e.g. Training/Work)
-          let clashesWithBlockedTime = false;
-          if (customBlockedSet.size > 0) {
-            for (const s of grp.sessions) {
-              for (let sl = s.startSlot; sl <= s.endSlot; sl++) {
-                if (customBlockedSet.has(`${s.day}:${sl}`)) {
-                  clashesWithBlockedTime = true;
-                  break;
-                }
-              }
-              if (clashesWithBlockedTime) break;
-            }
-          }
-          if (clashesWithBlockedTime) continue;
-
-          // Constraint: No Clashes with already accepted sessions
-          const clashes = checkGroupClash(grp.sessions, currentSessions);
-          if (clashes) continue;
-
-          // Attach course details to sessions for display
-          const enrichedSessions = grp.sessions.map(s => ({
-            ...s,
-            courseId: course.id,
-            courseName: course.name,
-            courseCode: course.code,
-            group: grp.group,
-            color: course.color
-          }));
-
+      function materializeAndAdd(startGroupIdx) {
+        const currentSchedule = [];
+        const currentSessions = [];
+        for (let i = 0; i < chosenEntries.length; i++) {
+          const { course, vg } = chosenEntries[i];
           currentSchedule.push({
             courseId: course.id,
             courseName: course.name,
             courseCode: course.code,
-            group: grp.group,
+            group: vg.groupName,
             color: course.color,
-            instructors: grpInstructors,
-            groupData: grp
+            instructors: vg.instructors,
+            groupData: vg.grp
           });
-
-          backtrack(
-            courseIndex + 1,
-            currentSchedule,
-            currentSessions.concat(enrichedSessions),
-            effectiveStartIdx
-          );
-
-          currentSchedule.pop();
+          for (let j = 0; j < vg.enrichedSessions.length; j++) {
+            currentSessions.push(vg.enrichedSessions[j]);
+          }
+        }
+        evaluated++;
+        if (addCandidateSolution(currentSchedule, currentSessions)) {
+          if (startGroupIdx !== undefined) {
+            solutionsCountByStartGroup.set(startGroupIdx, (solutionsCountByStartGroup.get(startGroupIdx) || 0) + 1);
+          }
         }
       }
 
-      backtrack(0, [], [], undefined);
+      function backtrack(courseIndex, startGroupIdx) {
+        if (solutions.length >= MAX_SOLUTIONS_POOL || nodeVisits >= MAX_NODES_PER_TIER) return;
+        if (startGroupIdx !== undefined && numStartGroups > 1 && (solutionsCountByStartGroup.get(startGroupIdx) || 0) >= quotaPerStartGroup) {
+          return;
+        }
+        nodeVisits++;
+
+        if (courseIndex === orderedDomains.length) {
+          materializeAndAdd(startGroupIdx);
+          return;
+        }
+
+        const { course, validGroups } = orderedDomains[courseIndex];
+
+        for (let gIdx = 0; gIdx < validGroups.length; gIdx++) {
+          if (solutions.length >= MAX_SOLUTIONS_POOL || nodeVisits >= MAX_NODES_PER_TIER) break;
+
+          const effectiveStartIdx = (courseIndex === 0) ? gIdx : startGroupIdx;
+          if (numStartGroups > 1 && (solutionsCountByStartGroup.get(effectiveStartIdx) || 0) >= quotaPerStartGroup) {
+            if (courseIndex === 0) continue;
+            break;
+          }
+
+          const vg = validGroups[gIdx];
+          const gm = vg.masks;
+
+          // O(1) bitmask clash check across all 7 days
+          if (
+            (occupiedMasks[0] & gm[0]) !== 0 ||
+            (occupiedMasks[1] & gm[1]) !== 0 ||
+            (occupiedMasks[2] & gm[2]) !== 0 ||
+            (occupiedMasks[3] & gm[3]) !== 0 ||
+            (occupiedMasks[4] & gm[4]) !== 0 ||
+            (occupiedMasks[5] & gm[5]) !== 0 ||
+            (occupiedMasks[6] & gm[6]) !== 0
+          ) {
+            continue;
+          }
+
+          // Backup & apply day masks
+          const b0 = occupiedMasks[0], b1 = occupiedMasks[1], b2 = occupiedMasks[2], b3 = occupiedMasks[3];
+          const b4 = occupiedMasks[4], b5 = occupiedMasks[5], b6 = occupiedMasks[6];
+          occupiedMasks[0] |= gm[0]; occupiedMasks[1] |= gm[1]; occupiedMasks[2] |= gm[2]; occupiedMasks[3] |= gm[3];
+          occupiedMasks[4] |= gm[4]; occupiedMasks[5] |= gm[5]; occupiedMasks[6] |= gm[6];
+
+          chosenEntries[courseIndex] = { course, vg };
+          backtrack(courseIndex + 1, effectiveStartIdx);
+
+          occupiedMasks[0] = b0; occupiedMasks[1] = b1; occupiedMasks[2] = b2; occupiedMasks[3] = b3;
+          occupiedMasks[4] = b4; occupiedMasks[5] = b5; occupiedMasks[6] = b6;
+        }
+      }
+
+      backtrack(0, undefined);
       return { solutions, evaluated };
     }
 
@@ -824,16 +866,18 @@ const ScheduleOptimizer = (() => {
       if (s.docEval && s.docEval.matchedFavorites > maxFavoritesMatched) maxFavoritesMatched = s.docEval.matchedFavorites;
     }
 
-    // Assign contextual badges
+    // Assign contextual badges & fallbackMode metadata
+    const isStrictFullMatch = isStrictDoctorMode && totalUniqueDesired > 0 && (!fallbackMode || fallbackMode === 'strict');
     validSolutions.forEach((sol, idx) => {
       sol.rank = idx + 1;
+      sol.fallbackMode = fallbackMode || 'strict';
       sol.badges = [];
 
       if (idx === 0) {
         sol.badges.push({ text: '⭐ Best Overall', textAr: '⭐ الأفضل إجمالاً', type: 'best' });
       }
 
-      if (isStrictDoctorMode && totalUniqueDesired > 0 && fallbackMode !== 'strict-partial-desired') {
+      if (isStrictFullMatch) {
         sol.badges.push({ text: '🎯 100% Desired Doctors • Zero Avoided', textAr: '🎯 100% الدكاترة المطلوبين • وبدون أي مستبعد', type: 'mandate' });
       } else if (isStrictDoctorMode && fallbackMode === 'strict-partial-desired') {
         sol.badges.push({ text: `🎯 ${sol.docEval ? sol.docEval.matchedFavorites : 0}/${totalUniqueDesired} Desired Doctors • Zero Avoided`, textAr: `🎯 تم تضمين ${sol.docEval ? sol.docEval.matchedFavorites : 0}/${totalUniqueDesired} دكتور مطلوب • وبدون أي مستبعد`, type: 'mandate' });
